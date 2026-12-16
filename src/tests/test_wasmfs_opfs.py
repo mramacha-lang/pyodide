@@ -130,6 +130,9 @@ assert np.array_equal(solve(np.diag(array), array), np.ones(3))
 path = Path("/opfs/array.npy")
 np.save(path, array)
 assert np.array_equal(np.load(path), array)
+raw_path = Path("/opfs/raw.bin")
+array.tofile(raw_path)
+assert np.array_equal(np.fromfile(raw_path, dtype=array.dtype), array)
 """
     run_python(opfs_page, code, packages)
     opfs_page.wait_for_function(
@@ -140,16 +143,21 @@ assert np.array_equal(np.load(path), array)
         async () => {
             const root = await navigator.storage.getDirectory();
             const file = await (await root.getFileHandle("array.npy")).getFile();
+            const raw = await (await root.getFileHandle("raw.bin")).getFile();
             const bytes = new Uint8Array(await file.arrayBuffer());
             const view = new DataView(bytes.buffer);
+            const rawView = new DataView(await raw.arrayBuffer());
             return [
                 ...bytes.slice(0, 6),
                 view.getFloat64(bytes.length - 24, true),
                 view.getFloat64(bytes.length - 16, true),
                 view.getFloat64(bytes.length - 8, true),
+                rawView.getFloat64(0, true),
+                rawView.getFloat64(8, true),
+                rawView.getFloat64(16, true),
             ];
         }
-    """) == [147, 78, 85, 77, 80, 89, 2, 4, 8]
+    """) == [147, 78, 85, 77, 80, 89, 2, 4, 8, 2, 4, 8]
 
 
 def test_flush_close_rename_and_delete(opfs_page):

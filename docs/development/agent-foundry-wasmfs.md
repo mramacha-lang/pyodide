@@ -43,9 +43,12 @@ otherwise passed the backing buffer to the OPFS writable stream.
 
 The rebuilt interpreter loaded unchanged NumPy 2.4.6 and SciPy 1.18.0 wheels
 from the official release in Node. All five focused tests passed in Chromium,
-Firefox, and WebKit through `runPythonAsync()`. The tests verify both wheel hashes against the
-release lock, observe unshared interpreter memory, check the native
-update event, and read the saved NumPy array bytes back through the browser.
+Firefox, and WebKit through `runPythonAsync()`. The tests verify both wheel
+hashes against the release lock, observe unshared interpreter memory, check
+the native update event, and read the saved NumPy array bytes back through
+the browser. The wheel tests also use NumPy's native `tofile` and
+`fromfile` methods on the mount. All 357 staged release package artifacts
+matched the SHA-256 values in the official lock.
 They also cover flush, close, rename, deletion, failure recovery, and two
 coordinated writers.
 
@@ -54,6 +57,12 @@ file descriptor, and querying a custom terminal's size.
 
 The stock release baseline had 1,151 passes and 20 failures
 in Node and 1,142 passes, 24 failures, and 10 errors in Chromium. Candidate
-comparison runs are in progress. The WasmFS build currently lacks the legacy
+Chromium's first full run had 1,077 passes, 97 failures, and 7 errors. Several
+groups of failures followed an intermittent test-server fetch failure for
+`pytest` dependencies. Increasing the test HTTP server's accept backlog
+from five to 64 cleared the targeted package and FFI failures in both stock
+and candidate builds. The corrected full comparison is in progress.
+
+The WasmFS build currently lacks the legacy
 IDBFS, PROXYFS and WORKERFS mounts, `mountNativeFS`, NodeSockFS, and
 memory snapshots.

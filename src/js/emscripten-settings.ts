@@ -235,16 +235,19 @@ function getFileSystemInitializationFuncs(
     stdLibURL = config.indexURL + "python_stdlib.zip";
   }
 
+  const install = installStdlib(stdLibURL);
+  const createHome = createHomeDirectory(config.env.HOME);
+  const fsInit = callFsInitHook(config.fsInit);
+  if (WASMFS_BUILD) {
+    // A host mount can supply HOME. WasmFS requires an empty mount point.
+    return [install, ...fsInit, createHome];
+  }
   return [
-    installStdlib(stdLibURL),
-    createHomeDirectory(config.env.HOME),
-    ...(WASMFS_BUILD ? [] : [setEnvironment(config.env)]),
-    (Module) => {
-      if (!Module._pyodide_mount_opfs) {
-        initializeNativeFS(Module);
-      }
-    },
-    ...callFsInitHook(config.fsInit),
+    install,
+    createHome,
+    setEnvironment(config.env),
+    initializeNativeFS,
+    ...fsInit,
   ];
 }
 

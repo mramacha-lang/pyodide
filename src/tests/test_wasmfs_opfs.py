@@ -115,6 +115,7 @@ def test_published_wheel_opfs_round_trip(opfs_page, request, library):
     verify_wheels(Path(request.config.getoption("--dist-dir")), packages)
     code = """
 import asyncio
+import os
 import numpy as np
 from pathlib import Path
 
@@ -127,10 +128,12 @@ from scipy.linalg import solve
 assert np.array_equal(solve(np.diag(array), array), np.ones(3))
 """
     code += """
-path = Path("/opfs/array.npy")
+os.chdir("/opfs")
+assert Path.cwd() == Path("/opfs")
+path = Path("array.npy")
 np.save(path, array)
 assert np.array_equal(np.load(path), array)
-raw_path = Path("/opfs/raw.bin")
+raw_path = Path("raw.bin")
 array.tofile(raw_path)
 assert np.array_equal(np.fromfile(raw_path, dtype=array.dtype), array)
 """

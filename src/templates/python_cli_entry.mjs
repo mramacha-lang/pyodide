@@ -229,10 +229,12 @@ async function main() {
   py.setStdout();
   py.setStderr();
 
-  try {
-    await py.useNodeSockFS();
-  } catch (e) {
-    console.warn("Failed to initialize socket support");
+  if (!py._module._pyodide_mount_opfs) {
+    try {
+      await py.useNodeSockFS();
+    } catch (e) {
+      console.warn("Failed to initialize socket support");
+    }
   }
 
   let sideGlobals = py.runPython("{}");

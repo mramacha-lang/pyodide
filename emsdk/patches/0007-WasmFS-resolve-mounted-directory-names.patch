@@ -1,0 +1,22 @@
+diff --git a/system/lib/wasmfs/file.cpp b/system/lib/wasmfs/file.cpp
+index c16af931c..c23938b3f 100644
+--- a/system/lib/wasmfs/file.cpp
++++ b/system/lib/wasmfs/file.cpp
+@@ -208,7 +208,6 @@ int Directory::Handle::removeChild(const std::string& name) {
+ 
+ std::string Directory::Handle::getName(std::shared_ptr<File> file) {
+-  if (getDir()->maintainsFileIdentity()) {
+-    return getDir()->getName(file);
+-  }
++  // Mounts are tracked in the directory cache, including on backends that
++  // maintain the identity of their ordinary children.
+   auto& dcache = getDir()->dcache;
+   for (auto it = dcache.begin(); it != dcache.end(); ++it) {
+@@ -217,4 +216,7 @@ std::string Directory::Handle::getName(std::shared_ptr<File> file) {
+     }
+   }
++  if (getDir()->maintainsFileIdentity()) {
++    return getDir()->getName(file);
++  }
+   return "";
+ }

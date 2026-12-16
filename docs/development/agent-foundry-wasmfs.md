@@ -19,7 +19,8 @@ playwright install chromium firefox webkit
 pytest src/tests/test_wasmfs_opfs.py
 ```
 
-Serve the compiled files on a secure context such as localhost, with
+Serve the compiled files from the same secure origin as the dedicated worker,
+such as localhost, with
 `Cross-Origin-Opener-Policy: same-origin` and
 `Cross-Origin-Embedder-Policy: require-corp`. Inside a dedicated browser
 worker, call `loadPyodide()` and then `await pyodide.mountOPFS("/opfs")` before using
@@ -77,20 +78,35 @@ unavailable in WebKit's ephemeral Playwright profiles.
 ## Verification
 
 The standalone build started in Node and in dedicated Chromium, Firefox and
-WebKit workers with the Agent Foundry compiler. The first 19 focused tests
-passed in each browser. The suite covered native
+WebKit workers with the Agent Foundry compiler. All 20 focused tests passed
+in each browser. The suite covered native
 byte reads, writes and truncation, events at flush and close, ZIP and SQLite
 persistence, two workers sharing a browser lock, malformed paths, cross-mount
 rename errors, sparse reads and truncation, JavaScript file replacement,
 browser lock contention and recovery, a seeded file-operation workload, and
-handle release after worker termination. NumPy 2.4.6 and
+handle release after worker termination. It also checks that a rejected
+Python thread start leaves OPFS usable. NumPy 2.4.6 and
 the chained shared-library fixture were rebuilt and loaded with the private
 ABI. Stock NumPy failed at the shared-memory import, as expected.
 
-The first full upstream runs of the port reported 764 passes, 53 failures,
-and 89 errors in Node and 838 passes, 45 failures, and 9 errors in Chromium.
-These runs preceded fixes to process environment, terminal I/O, JavaScript
-file replacement, and rebuilding the Rust test wheels. The standalone variant
-currently lacks `mountNativeFS`, `useNodeSockFS`, IDBFS, PROXYFS, WORKERFS,
-and interpreter snapshots. The test build includes representative native
-wheels. It does not include the complete Pyodide package catalog.
+The broad upstream runs included the core suite and the staged test wheels.
+The following runs preceded the Python thread fix and later browser-stream
+changes.
+
+| Runtime | Passed | Failed | Errors | Skipped | Run status |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Node | 764 | 53 | 89 | 798 | First run completed. A later run lost its pytest workers and ended early. |
+| Chromium | 846 | 39 | 7 | 812 | Completed |
+| Firefox | 812 | 34 | 0 | 814 | Completed |
+
+The stock 314.0.8 release and the WasmFS build both passed 21 Node stream
+tests with one expected failure when run in a pseudo-terminal. The WasmFS
+build passed 20 Chromium stream tests with two expected failures after making
+the JavaScript stream buffers compatible with browser text encoders. The
+compiler's OPFS suite passed 14 cases and skipped two unsupported
+configurations.
+
+The standalone variant currently lacks `mountNativeFS`, `useNodeSockFS`,
+IDBFS, PROXYFS, WORKERFS, and interpreter snapshots. Full upstream parity
+also depends on resolving remaining package-loader and harness failures and
+rebuilding the complete Pyodide package catalog for shared memory.

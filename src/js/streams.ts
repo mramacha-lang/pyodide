@@ -288,7 +288,17 @@ function initializeWasmFSStreams() {
         length: number,
       ) {
         const bytes = prepareBuffer(buffer, offset, length);
-        return readWriteHelper(() => DEVOPS[dev].read(bytes), "read");
+        // Browser text encoders and application callbacks require ordinary
+        // ArrayBuffers even though the device runs on a shared Wasm heap.
+        const input =
+          bytes.buffer instanceof ArrayBuffer
+            ? bytes
+            : new Uint8Array(bytes.length);
+        const count = readWriteHelper(() => DEVOPS[dev].read(input), "read");
+        if (input !== bytes && count > 0) {
+          bytes.set(input.subarray(0, count));
+        }
+        return count;
       },
       write(
         _stream: unknown,
@@ -297,7 +307,9 @@ function initializeWasmFSStreams() {
         length: number,
       ) {
         const bytes = prepareBuffer(buffer, offset, length);
-        return readWriteHelper(() => DEVOPS[dev].write(bytes), "write");
+        const output =
+          bytes.buffer instanceof ArrayBuffer ? bytes : bytes.slice();
+        return readWriteHelper(() => DEVOPS[dev].write(output), "write");
       },
     });
     // WasmFS mounts its default stdout and stderr as special files.

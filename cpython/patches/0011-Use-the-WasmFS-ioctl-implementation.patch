@@ -1,0 +1,26 @@
+--- a/Python/emscripten_syscalls.c
++++ b/Python/emscripten_syscalls.c
+@@ -39,6 +39,7 @@
+     return __syscall_umask_js(mask);
+ }
+ 
++#ifndef PYODIDE_WASMFS
+ #include <wasi/api.h>
+ #include <errno.h>
+ #include <fcntl.h>
+@@ -73,3 +74,4 @@
+     }
+     return syscall_ioctl_orig(fd, request, varargs);
+ }
++#endif
+--- a/Makefile.pre.in
++++ b/Makefile.pre.in
+@@ -3131,6 +3131,8 @@
+ regen-jit:
+ 	@REGEN_JIT_COMMAND@
+ 
++Python/emscripten_syscalls.o: private PY_CORE_CFLAGS += $(if $(PYODIDE_WASMFS),-DPYODIDE_WASMFS)
++
+ # Some make's put the object file in the current directory
+ .c.o:
+ 	$(CC) -c $(PY_CORE_CFLAGS) -o $@ $<

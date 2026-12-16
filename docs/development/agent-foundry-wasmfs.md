@@ -1,0 +1,54 @@
+# Standalone WasmFS OPFS with the published Pyodide ABI
+
+The opt-in build starts from Pyodide 314.0.8. It uses Pyodide's pinned
+Emscripten 5.0.3, unshared WebAssembly memory and published wheel ABI
+`2026_0`. The Emscripten patch in `emsdk/patches/` backports the Agent
+Foundry native OPFS mutation notifications. The non-threaded WasmFS backend
+uses JavaScript Promise Integration (JSPI) for asynchronous OPFS operations.
+
+Follow [Building from source](building-from-sources.md) for development
+dependencies. Build the interpreter and copy the official release packages
+and lockfile to its distribution directory. `stock_dist` is the directory
+extracted from the official `pyodide-314.0.8.tar.bz2` release.
+
+```sh
+git submodule update --init
+export PYODIDE_WASMFS=1
+make all-but-packages
+stock_dist=/absolute/path/to/extracted/release
+find "$stock_dist" -maxdepth 1 -type f \
+  \( -name '*.whl' -o -name '*.metadata' -o -name '*.zip' \) \
+  ! -name python_stdlib.zip -exec cp {} dist/ \;
+cp "$stock_dist/pyodide-lock.json" dist/
+python -m pip install playwright
+playwright install chromium
+pytest src/tests/test_wasmfs_opfs.py
+```
+
+Use a dedicated browser worker and call `await pyodide.mountOPFS()` to mount
+the origin's storage at `/opfs`. Execute Python file operations through
+`await pyodide.runPythonAsync(code)` or a promising PyProxy call so JSPI
+can suspend while the browser completes a filesystem operation.
+Operations touching the same workspace from different workers should use
+the same browser Web Lock. The backend publishes native mutation events on
+the `emscripten-wasmfs-opfs` BroadcastChannel, with paths relative to the
+origin's OPFS root.
+
+## Verification
+
+The Emscripten 5.0.3 backport passed the compiler's Chromium, Firefox, and
+WebKit browser test for native events, persisted bytes, and injected failures.
+The backport copies the exact byte view before writing because WebKit
+otherwise passed the backing buffer to the OPFS writable stream.
+
+The rebuilt interpreter loaded unchanged NumPy 2.4.6 and SciPy 1.18.0 wheels
+from the official release in Node. All five focused Chromium tests passed
+through `runPythonAsync()`. The tests verify both wheel hashes against the
+release lock, observe unshared interpreter memory, check the native
+update event, and read the saved NumPy array bytes back through the browser.
+They also cover flush, close, rename, deletion, failure recovery, and two
+coordinated writers.
+
+The stock release baseline in this checkout had 1,151 passes and 20 failures
+in Node and 1,142 passes, 24 failures, and 10 errors in Chromium. Candidate
+comparison runs are in progress.

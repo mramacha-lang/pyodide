@@ -76,9 +76,9 @@ def set_configs():
         """,
     )
 
-    pytest_pyodide_config.set_load_pyodide_script(
-        "node",
-        """
+    node_load_script = "let pyodide = await loadPyodide({ jsglobals: self });"
+    if not os.environ.get("PYODIDE_WASMFS"):
+        node_load_script = """
         const {readFileSync} = require("fs");
         let snap = readFileSync("snapshot.bin");
         snap = new Uint8Array(snap.buffer);
@@ -86,8 +86,8 @@ def set_configs():
             jsglobals: self,
             _loadSnapshot: snap,
         });
-        """,
-    )
+        """
+    pytest_pyodide_config.set_load_pyodide_script("node", node_load_script)
     pytest_pyodide_config.add_node_extra_globals(["URL", "Headers", "Response"])
 
 

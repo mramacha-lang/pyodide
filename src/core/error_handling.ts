@@ -2,6 +2,7 @@ import ErrorStackParser, {
   StackFrame,
 } from "../js/vendor/stackframe/error-stack-parser";
 import "types";
+import type { FSStream } from "../js/types";
 
 declare var Tests: any;
 
@@ -174,21 +175,46 @@ API.maybe_fatal_error = function (e: any) {
 };
 
 let stderr_chars: number[] = [];
+let captureDeviceInitialized = false;
 API.capture_stderr = function () {
   stderr_chars = [];
-  Module.FS.createDevice("/dev", "capture_stderr", null, (e: number) =>
-    stderr_chars.push(e),
-  );
-  Module.FS.closeStream(2 /* stderr */);
+  const { FS } = Module;
+  if (Module._pyodide_mount_opfs) {
+    if (!captureDeviceInitialized) {
+      FS.createDevice.major ??= 64;
+      const dev = FS.makedev(FS.createDevice.major++, 0);
+      FS.registerDevice(dev, {
+        write(_stream, buffer, offset, length) {
+          for (let i = 0; i < length; i++) {
+            stderr_chars.push(buffer[offset + i]);
+          }
+          return length;
+        },
+      });
+      FS.mkdev("/dev/capture_stderr", dev);
+      captureDeviceInitialized = true;
+    }
+    FS.close({ fd: 2 } as FSStream);
+  } else {
+    FS.createDevice("/dev", "capture_stderr", null, (e: number) =>
+      stderr_chars.push(e),
+    );
+    FS.closeStream(2);
+  }
   // open takes the lowest available file descriptor. Since 0 and 1 are occupied by stdin and stdout it takes 2.
   Module.FS.open("/dev/capture_stderr", 1 /* O_WRONLY */);
 };
 
 API.restore_stderr = function () {
-  Module.FS.closeStream(2 /* stderr */);
-  Module.FS.unlink("/dev/capture_stderr");
+  const { FS } = Module;
+  if (Module._pyodide_mount_opfs) {
+    FS.close({ fd: 2 } as FSStream);
+  } else {
+    FS.closeStream(2);
+    FS.unlink("/dev/capture_stderr");
+  }
   // open takes the lowest available file descriptor. Since 0 and 1 are occupied by stdin and stdout it takes 2.
-  Module.FS.open("/dev/stderr", 1 /* O_WRONLY */);
+  FS.open(API.wasmfsStderrPath ?? "/dev/stderr", 1 /* O_WRONLY */);
   return UTF8ArrayToString(new Uint8Array(stderr_chars));
 };
 

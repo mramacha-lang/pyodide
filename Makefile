@@ -8,12 +8,11 @@ CC=emcc
 CXX=em++
 
 
-all: \
-	all-but-packages \
-	dist/pyodide-lock.json \
-	dist/pyodide.d.ts \
-	dist/snapshot.bin \
+ifndef PYODIDE_WASMFS
+PACKAGE_TARGETS = dist/pyodide-lock.json dist/snapshot.bin
+endif
 
+all: all-but-packages dist/pyodide.d.ts $(PACKAGE_TARGETS)
 
 all-but-packages: \
 	check \
@@ -131,8 +130,10 @@ dist/pyodide.asm.mjs: \
    #   2. Variable declarations in a comma-separated var list: var ...,__ZSYM,...;
    # To show some stats on the symbols you can use the following:
    # cat dist/pyodide.asm.mjs | grep -ohE '__Z[A-Za-z0-9_]+' | sort -u | wc -l
+ifndef PYODIDE_WASMFS
 	$(SED) -i -E 's/__Z[A-Za-z0-9_]+=[^;]*;//g' dist/pyodide.asm.mjs
 	$(SED) -i -E 's/,__Z[A-Za-z0-9_]+//g' dist/pyodide.asm.mjs
+endif
 	@date +"[%F %T] done building pyodide.asm.mjs."
 
 env:

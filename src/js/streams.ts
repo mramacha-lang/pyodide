@@ -165,7 +165,7 @@ function handleEAGAIN(cb: () => number): number {
   }
 }
 
-function readWriteHelper(stream: Stream, cb: () => number, method: string) {
+function readWriteHelper(cb: () => number, method: string, stream?: Stream) {
   let nbytes;
   try {
     nbytes = handleEAGAIN(cb);
@@ -190,7 +190,7 @@ function readWriteHelper(stream: Stream, cb: () => number, method: string) {
     );
     throw new FS.ErrnoError(cDefs.EIO);
   }
-  if (nbytes !== 0) {
+  if (stream && nbytes !== 0) {
     stream.node.timestamp = Date.now();
   }
   return nbytes;
@@ -242,16 +242,16 @@ const stream_ops: StreamOps = {
   },
   read: function (stream, buffer, offset, length, pos /* ignored */) {
     buffer = prepareBuffer(buffer, offset, length);
-    return readWriteHelper(stream, () => stream.devops.read(buffer), "read");
+    return readWriteHelper(() => stream.devops.read(buffer), "read", stream);
   },
   write: function (stream, buffer, offset, length, pos /* ignored */): number {
     buffer = prepareBuffer(buffer, offset, length);
-    return readWriteHelper(stream, () => stream.devops.write(buffer), "write");
+    return readWriteHelper(() => stream.devops.write(buffer), "write", stream);
   },
 };
 
 function refreshStreams() {
-  if (!INITIALIZED) {
+  if (!INITIALIZED || Module._pyodide_mount_opfs) {
     return;
   }
   FS.closeStream(0 /* stdin */);
@@ -260,6 +260,53 @@ function refreshStreams() {
   FS.open("/dev/stdin", cDefs.O_RDONLY);
   FS.open("/dev/stdout", cDefs.O_WRONLY);
   FS.open("/dev/stderr", cDefs.O_WRONLY);
+}
+
+function initializeWasmFSStreams() {
+  FS.createDevice.major ??= 64;
+  const major = FS.createDevice.major++;
+  const streams = [
+    ["stdin", cDefs.O_RDONLY],
+    ["stdout", cDefs.O_WRONLY],
+    ["stderr", cDefs.O_WRONLY],
+  ] as const;
+  API.wasmfsTerminalSize = (fd) => {
+    const name = streams[fd]?.[0];
+    const devops = name && DEVOPS[DEVS[name]];
+    if (devops && devops.isatty) {
+      return TTY_OPS.ioctl_tiocgwinsz({ ops: TTY_OPS, devops });
+    }
+  };
+  for (const [fd, [name, mode]] of streams.entries()) {
+    const dev = FS.makedev(major, fd);
+    DEVS[name] = dev;
+    FS.registerDevice(dev, {
+      read(
+        _stream: unknown,
+        buffer: Uint8Array,
+        offset: number,
+        length: number,
+      ) {
+        const bytes = prepareBuffer(buffer, offset, length);
+        return readWriteHelper(() => DEVOPS[dev].read(bytes), "read");
+      },
+      write(
+        _stream: unknown,
+        buffer: Uint8Array,
+        offset: number,
+        length: number,
+      ) {
+        const bytes = prepareBuffer(buffer, offset, length);
+        return readWriteHelper(() => DEVOPS[dev].write(bytes), "write");
+      },
+    });
+    // WasmFS mounts its default stdout and stderr as special files.
+    const path = `/dev/pyodide-${name}`;
+    FS.mkdev(path, dev);
+    FS.close({ fd } as FSStream);
+    FS.open(path, mode);
+    if (name === "stderr") API.wasmfsStderrPath = path;
+  }
 }
 
 /**
@@ -277,23 +324,26 @@ API.initializeStreams = function (
   stdout?: (a: string) => void,
   stderr?: (a: string) => void,
 ) {
-  const major = FS.createDevice.major++;
-  DEVS.stdin = FS.makedev(major, 0);
-  DEVS.stdout = FS.makedev(major, 1);
-  DEVS.stderr = FS.makedev(major, 2);
+  if (Module._pyodide_mount_opfs) {
+    initializeWasmFSStreams();
+  } else {
+    const major = FS.createDevice.major++;
+    DEVS.stdin = FS.makedev(major, 0);
+    DEVS.stdout = FS.makedev(major, 1);
+    DEVS.stderr = FS.makedev(major, 2);
 
-  FS.registerDevice(DEVS.stdin, stream_ops);
-  FS.registerDevice(DEVS.stdout, stream_ops);
-  FS.registerDevice(DEVS.stderr, stream_ops);
+    FS.registerDevice(DEVS.stdin, stream_ops);
+    FS.registerDevice(DEVS.stdout, stream_ops);
+    FS.registerDevice(DEVS.stderr, stream_ops);
 
-  FS.unlink("/dev/stdin");
-  FS.unlink("/dev/stdout");
-  FS.unlink("/dev/stderr");
+    FS.unlink("/dev/stdin");
+    FS.unlink("/dev/stdout");
+    FS.unlink("/dev/stderr");
 
-  FS.mkdev("/dev/stdin", DEVS.stdin);
-  FS.mkdev("/dev/stdout", DEVS.stdout);
-  FS.mkdev("/dev/stderr", DEVS.stderr);
-
+    FS.mkdev("/dev/stdin", DEVS.stdin);
+    FS.mkdev("/dev/stdout", DEVS.stdout);
+    FS.mkdev("/dev/stderr", DEVS.stderr);
+  }
   setStdin({ stdin });
   setStdout({ batched: stdout });
   setStderr({ batched: stderr });

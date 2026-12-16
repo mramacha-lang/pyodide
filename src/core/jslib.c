@@ -460,19 +460,19 @@ EM_JS_NUM(errcode, JsvBuffer_assignFromPtr, (JsVal buf, void* ptr), {
 
 EM_JS_NUM(errcode, JsvBuffer_readFromFile, (JsVal buf, int fd), {
   let uint8_buf = bufferAsUint8Array(buf);
-  let stream = Module.FS.streams[fd];
+  let stream = Module.FS.streams ? Module.FS.streams[fd] : { fd };
   Module.FS.read(stream, uint8_buf, 0, uint8_buf.byteLength);
 });
 
 EM_JS_NUM(errcode, JsvBuffer_writeToFile, (JsVal buf, int fd), {
   let uint8_buf = bufferAsUint8Array(buf);
-  let stream = Module.FS.streams[fd];
+  let stream = Module.FS.streams ? Module.FS.streams[fd] : { fd };
   Module.FS.write(stream, uint8_buf, 0, uint8_buf.byteLength);
 });
 
 EM_JS_NUM(errcode, JsvBuffer_intoFile, (JsVal buf, int fd), {
   let uint8_buf = bufferAsUint8Array(buf);
-  let stream = Module.FS.streams[fd];
+  let stream = Module.FS.streams ? Module.FS.streams[fd] : { fd };
   // set canOwn param to true, leave position undefined.
   Module.FS.write(stream, uint8_buf, 0, uint8_buf.byteLength, undefined, true);
 });

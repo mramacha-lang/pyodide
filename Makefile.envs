@@ -3,6 +3,16 @@ export PYODIDE_EMSCRIPTEN_VERSION ?= 5.0.3
 export PYODIDE_VERSION ?= 314.0.8
 export PYODIDE_ABI_VERSION ?= 2026_0
 
+ifdef PYODIDE_WASMFS
+export PYODIDE_WASMFS
+WASMFS_CFLAGS = -DPYODIDE_WASMFS
+WASMFS_LDFLAGS = -sWASMFS -sWASMFS_OPFS_CHANGE_EVENTS -sJSPI -sJSPI_EXPORTS=pyodide_mount_opfs
+FILESYSTEM_RUNTIME_METHODS = NODEFS,callMain
+else
+LEGACY_FILESYSTEM_LIBS = -lidbfs.js -lproxyfs.js
+WORKER_FILESYSTEM_LIB = -lworkerfs.js
+endif
+
 export PYTHON_ARCHIVE_SHA256=c609e078adab90e2c6bacb6afafacd5eaf60cd94cf670f1e159565725fcd448d
 
 export SED ?= sed
@@ -174,11 +184,12 @@ export MAIN_MODULE_LDFLAGS_COMMON= $(LDFLAGS_BASE) \
 	-llzma \
 	-lsqlite3 \
 	-lzstd \
-	-lidbfs.js \
 	-lnodefs.js \
-	-lproxyfs.js
+	$(LEGACY_FILESYSTEM_LIBS) \
+	$(WASMFS_LDFLAGS)
 
-EXPORTED_RUNTIME_METHODS=wasmTable,ERRNO_CODES,DNS
+EXPORTED_RUNTIME_METHODS=wasmTable,ERRNO_CODES,DNS$(if $(FILESYSTEM_RUNTIME_METHODS),$(comma)$(FILESYSTEM_RUNTIME_METHODS))
+comma := ,
 
 export MAIN_MODULE_LDFLAGS= $(MAIN_MODULE_LDFLAGS_COMMON) \
 	-s ENVIRONMENT=web,webview,worker,node,shell \
@@ -192,7 +203,7 @@ export MAIN_MODULE_LDFLAGS= $(MAIN_MODULE_LDFLAGS_COMMON) \
 	-s EXIT_RUNTIME \
 	\
 	-lstdc++ \
-	-lworkerfs.js \
+	$(WORKER_FILESYSTEM_LIB) \
 	-lwebsocket.js \
 	-leventloop.js \
 	\
@@ -301,6 +312,7 @@ ifeq ($(DISABLE_DYLINK), 1)
 endif
 
 export MAIN_MODULE_CFLAGS= $(CFLAGS_BASE) \
+	$(WASMFS_CFLAGS) \
 	-Wall \
 	-Wno-warn-absolute-paths \
 	-Werror=unused-variable \

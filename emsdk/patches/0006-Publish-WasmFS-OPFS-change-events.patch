@@ -1,0 +1,351 @@
+diff --git a/src/lib/libwasmfs_opfs.js b/src/lib/libwasmfs_opfs.js
+index a9dc4398f..8e2850e76 100644
+--- a/src/lib/libwasmfs_opfs.js
++++ b/src/lib/libwasmfs_opfs.js
+@@ -14,7 +14,54 @@ addToLibrary({
+   $wasmfsOPFSBlobs__deps: ["$HandleAllocator"],
+   $wasmfsOPFSBlobs: "new HandleAllocator()",
+ 
++#if WASMFS_OPFS_CHANGE_EVENTS
++  $wasmfsOPFSChangeChannel: undefined,
++  $wasmfsOPFSOpenFiles: 'new Map()',
++  $wasmfsOPFSPath__deps: ['$wasmfsOPFSDirectoryHandles'],
++  $wasmfsOPFSPath: async (handle) => {
++    try {
++      return await wasmfsOPFSDirectoryHandles.get(1).resolve(handle);
++    } catch {
++      return null;
++    }
++  },
++  $wasmfsOPFSNotify__deps: ['$wasmfsOPFSPath', '$wasmfsOPFSChangeChannel'],
++  $wasmfsOPFSNotify: async (type, handle, name, oldPath) => {
++    let path = await wasmfsOPFSPath(handle);
++    if (!path) return;
++    if (name !== undefined) path.push(name);
++    try {
++      wasmfsOPFSChangeChannel ??= new BroadcastChannel('emscripten-wasmfs-opfs');
++      let change = { 'type': type, 'path': path };
++      if (oldPath) change['oldPath'] = oldPath;
++      wasmfsOPFSChangeChannel.postMessage(change);
++    } catch {
++      // Publication is best effort after a successful filesystem operation.
++    }
++  },
++  $wasmfsOPFSNotifyWrite__deps: ['$wasmfsOPFSOpenFiles', '$wasmfsOPFSNotify'],
++  $wasmfsOPFSNotifyWrite: async (accessID) => {
++    let file = wasmfsOPFSOpenFiles.get(accessID);
++    if (file?.dirty) {
++      file.dirty = false;
++      await wasmfsOPFSNotify('update', file.handle);
++    }
++  },
++#endif
++
++  $wasmfsOPFSWithWritable: async (handle, action) => {
++    let writable = await handle.createWritable({keepExistingData: true});
++    try {
++      await action(writable);
++      await writable.close();
++    } catch (e) {
++      await writable.abort().catch(() => {});
++      throw e;
++    }
++  },
++
+ #if !PTHREADS
++  $FileSystemAsyncAccessHandle__deps: ['$wasmfsOPFSWithWritable'],
+   // OPFS will only be used on modern browsers that supports JS classes.
+   $FileSystemAsyncAccessHandle: class {
+     // This class implements the same interface as the sync version, but has
+@@ -40,15 +87,15 @@ addToLibrary({
+       return array.length;
+     }
+     async write(buffer, options = { at: 0 }) {
+-      let writable = await this.handle.createWritable({keepExistingData: true});
+-      await writable.write({ type: 'write', position: options.at, data: buffer });
+-      await writable.close();
++      // Pass only the requested bytes to the browser. WebKit can consume
++      // the backing buffer instead of the view in a writable-stream write.
++      let data = buffer.slice();
++      await wasmfsOPFSWithWritable(this.handle, (writable) =>
++        writable.write({ type: 'write', position: options.at, data }));
+       return buffer.length;
+     }
+     async truncate(size) {
+-      let writable = await this.handle.createWritable({keepExistingData: true});
+-      await writable.truncate(size);
+-      await writable.close();
++      await wasmfsOPFSWithWritable(this.handle, (writable) => writable.truncate(size));
+     }
+   },
+ 
+@@ -180,34 +227,62 @@ addToLibrary({
+     wasmfsOPFSProxyFinish(ctx);
+   },
+ 
+-  _wasmfs_opfs_insert_file__deps: ['$wasmfsOPFSGetOrCreateFile', '$wasmfsOPFSProxyFinish'],
++  _wasmfs_opfs_insert_file__deps: ['$wasmfsOPFSGetOrCreateFile', '$wasmfsOPFSProxyFinish',
++#if WASMFS_OPFS_CHANGE_EVENTS
++    '$wasmfsOPFSNotify',
++#endif
++  ],
+   _wasmfs_opfs_insert_file__async: {{{ !PTHREADS }}},
+   _wasmfs_opfs_insert_file: async (ctx, parent, namePtr, childIDPtr) => {
+     let name = UTF8ToString(namePtr);
+     let childID = await wasmfsOPFSGetOrCreateFile(parent, name, true);
++#if WASMFS_OPFS_CHANGE_EVENTS
++    if (childID >= 0) {
++      await wasmfsOPFSNotify('add', wasmfsOPFSDirectoryHandles.get(parent), name);
++    }
++#endif
+     {{{ makeSetValue('childIDPtr', 0, 'childID', 'i32') }}};
+     wasmfsOPFSProxyFinish(ctx);
+   },
+ 
+-  _wasmfs_opfs_insert_directory__deps: ['$wasmfsOPFSGetOrCreateDir', '$wasmfsOPFSProxyFinish'],
++  _wasmfs_opfs_insert_directory__deps: ['$wasmfsOPFSGetOrCreateDir', '$wasmfsOPFSProxyFinish',
++#if WASMFS_OPFS_CHANGE_EVENTS
++    '$wasmfsOPFSNotify',
++#endif
++  ],
+   _wasmfs_opfs_insert_directory__async: {{{ !PTHREADS }}},
+   _wasmfs_opfs_insert_directory: async (ctx, parent, namePtr, childIDPtr) => {
+     let name = UTF8ToString(namePtr);
+     let childID = await wasmfsOPFSGetOrCreateDir(parent, name, true);
++#if WASMFS_OPFS_CHANGE_EVENTS
++    if (childID >= 0) {
++      await wasmfsOPFSNotify('add', wasmfsOPFSDirectoryHandles.get(parent), name);
++    }
++#endif
+     {{{ makeSetValue('childIDPtr', 0, 'childID', 'i32') }}};
+     wasmfsOPFSProxyFinish(ctx);
+   },
+ 
+   _wasmfs_opfs_move_file__deps: ['$wasmfsOPFSFileHandles',
+                                  '$wasmfsOPFSDirectoryHandles',
+-                                 '$wasmfsOPFSProxyFinish'],
++                                 '$wasmfsOPFSProxyFinish',
++#if WASMFS_OPFS_CHANGE_EVENTS
++    '$wasmfsOPFSNotify',
++#endif
++  ],
+   _wasmfs_opfs_move_file__async: {{{ !PTHREADS }}},
+   _wasmfs_opfs_move_file: async (ctx, fileID, newParentID, namePtr, errPtr) => {
+     let name = UTF8ToString(namePtr);
+     let fileHandle = wasmfsOPFSFileHandles.get(fileID);
+     let newDirHandle = wasmfsOPFSDirectoryHandles.get(newParentID);
+     try {
++#if WASMFS_OPFS_CHANGE_EVENTS
++      let oldPath = await wasmfsOPFSPath(fileHandle);
++#endif
+       await fileHandle.move(newDirHandle, name);
++#if WASMFS_OPFS_CHANGE_EVENTS
++      await wasmfsOPFSNotify(oldPath ? 'rename' : 'add', newDirHandle, name, oldPath);
++#endif
+     } catch {
+       let err = -{{{ cDefs.EIO }}};
+       {{{ makeSetValue('errPtr', 0, 'err', 'i32') }}};
+@@ -215,13 +290,20 @@ addToLibrary({
+     wasmfsOPFSProxyFinish(ctx);
+   },
+ 
+-  _wasmfs_opfs_remove_child__deps: ['$wasmfsOPFSDirectoryHandles', '$wasmfsOPFSProxyFinish'],
++  _wasmfs_opfs_remove_child__deps: ['$wasmfsOPFSDirectoryHandles', '$wasmfsOPFSProxyFinish',
++#if WASMFS_OPFS_CHANGE_EVENTS
++    '$wasmfsOPFSNotify',
++#endif
++  ],
+   _wasmfs_opfs_remove_child__async: {{{ !PTHREADS }}},
+   _wasmfs_opfs_remove_child: async (ctx, dirID, namePtr, errPtr) => {
+     let name = UTF8ToString(namePtr);
+     let dirHandle = wasmfsOPFSDirectoryHandles.get(dirID);
+     try {
+       await dirHandle.removeEntry(name);
++#if WASMFS_OPFS_CHANGE_EVENTS
++      await wasmfsOPFSNotify('delete', dirHandle, name);
++#endif
+     } catch {
+       let err = -{{{ cDefs.EIO }}};
+       {{{ makeSetValue('errPtr', 0, 'err', 'i32') }}};
+@@ -244,7 +326,11 @@ addToLibrary({
+ #if !PTHREADS
+                                    '$wasmfsOPFSCreateAsyncAccessHandle'
+ #endif
+-                                  ],
++                                  ,
++#if WASMFS_OPFS_CHANGE_EVENTS
++    '$wasmfsOPFSOpenFiles',
++#endif
++  ],
+   _wasmfs_opfs_open_access__async: {{{ !PTHREADS }}},
+   _wasmfs_opfs_open_access: async (ctx, fileID, accessIDPtr) => {
+     let fileHandle = wasmfsOPFSFileHandles.get(fileID);
+@@ -267,6 +353,9 @@ addToLibrary({
+       accessHandle = await wasmfsOPFSCreateAsyncAccessHandle(fileHandle);
+ #endif
+       accessID = wasmfsOPFSAccessHandles.allocate(accessHandle);
++#if WASMFS_OPFS_CHANGE_EVENTS
++      wasmfsOPFSOpenFiles.set(accessID, {handle: fileHandle, dirty: false});
++#endif
+     } catch (e) {
+       // TODO: Presumably only one of these will appear in the final API?
+       if (e.name === "InvalidStateError" ||
+@@ -306,16 +395,26 @@ addToLibrary({
+     wasmfsOPFSProxyFinish(ctx);
+   },
+ 
+-  _wasmfs_opfs_close_access__deps: ['$wasmfsOPFSAccessHandles', '$wasmfsOPFSProxyFinish'],
++  _wasmfs_opfs_close_access__deps: ['$wasmfsOPFSAccessHandles', '$wasmfsOPFSProxyFinish',
++#if WASMFS_OPFS_CHANGE_EVENTS
++    '$wasmfsOPFSNotifyWrite',
++#endif
++  ],
+   _wasmfs_opfs_close_access__async: {{{ !PTHREADS }}},
+   _wasmfs_opfs_close_access: async (ctx, accessID, errPtr) => {
+     let accessHandle = wasmfsOPFSAccessHandles.get(accessID);
+     try {
+       await accessHandle.close();
++#if WASMFS_OPFS_CHANGE_EVENTS
++      await wasmfsOPFSNotifyWrite(accessID);
++#endif
+     } catch {
+       let err = -{{{ cDefs.EIO }}};
+       {{{ makeSetValue('errPtr', 0, 'err', 'i32') }}};
+     }
++#if WASMFS_OPFS_CHANGE_EVENTS
++    wasmfsOPFSOpenFiles.delete(accessID);
++#endif
+     wasmfsOPFSAccessHandles.free(accessID);
+     wasmfsOPFSProxyFinish(ctx);
+   },
+@@ -376,13 +475,21 @@ addToLibrary({
+   },
+ 
+   _wasmfs_opfs_write_access__i53abi: true,
+-  _wasmfs_opfs_write_access__deps: ['$wasmfsOPFSAccessHandles'],
++  _wasmfs_opfs_write_access__deps: ['$wasmfsOPFSAccessHandles',
++#if WASMFS_OPFS_CHANGE_EVENTS
++    '$wasmfsOPFSOpenFiles',
++#endif
++  ],
+   _wasmfs_opfs_write_access__async: {{{ !PTHREADS }}},
+   _wasmfs_opfs_write_access: {{{ asyncIf(!PTHREADS) }}}(accessID, bufPtr, len, pos) => {
+     let accessHandle = wasmfsOPFSAccessHandles.get(accessID);
+     let data = HEAPU8.subarray(bufPtr, bufPtr + len);
+     try {
+-      return {{{ awaitIf(!PTHREADS) }}}accessHandle.write(data, {at: pos});
++      let written = {{{ awaitIf(!PTHREADS) }}}accessHandle.write(data, {at: pos});
++#if WASMFS_OPFS_CHANGE_EVENTS
++      if (written > 0) wasmfsOPFSOpenFiles.get(accessID).dirty = true;
++#endif
++      return written;
+     } catch (e) {
+       if (e.name == "TypeError") {
+         return -{{{ cDefs.EINVAL }}};
+@@ -430,12 +537,19 @@ addToLibrary({
+   },
+ 
+   _wasmfs_opfs_set_size_access__i53abi: true,
+-  _wasmfs_opfs_set_size_access__deps: ['$wasmfsOPFSAccessHandles', '$wasmfsOPFSProxyFinish'],
++  _wasmfs_opfs_set_size_access__deps: ['$wasmfsOPFSAccessHandles', '$wasmfsOPFSProxyFinish',
++#if WASMFS_OPFS_CHANGE_EVENTS
++    '$wasmfsOPFSOpenFiles',
++#endif
++  ],
+   _wasmfs_opfs_set_size_access__async: {{{ !PTHREADS }}},
+   _wasmfs_opfs_set_size_access: async (ctx, accessID, size, errPtr) => {
+     let accessHandle = wasmfsOPFSAccessHandles.get(accessID);
+     try {
+       await accessHandle.truncate(size);
++#if WASMFS_OPFS_CHANGE_EVENTS
++      wasmfsOPFSOpenFiles.get(accessID).dirty = true;
++#endif
+     } catch {
+       let err = -{{{ cDefs.EIO }}};
+       {{{ makeSetValue('errPtr', 0, 'err', 'i32') }}};
+@@ -444,14 +558,19 @@ addToLibrary({
+   },
+ 
+   _wasmfs_opfs_set_size_file__i53abi: true,
+-  _wasmfs_opfs_set_size_file__deps: ['$wasmfsOPFSFileHandles', '$wasmfsOPFSProxyFinish'],
++  _wasmfs_opfs_set_size_file__deps: ['$wasmfsOPFSFileHandles', '$wasmfsOPFSProxyFinish', '$wasmfsOPFSWithWritable',
++#if WASMFS_OPFS_CHANGE_EVENTS
++    '$wasmfsOPFSNotify',
++#endif
++  ],
+   _wasmfs_opfs_set_size_file__async: {{{ !PTHREADS }}},
+   _wasmfs_opfs_set_size_file: async (ctx, fileID, size, errPtr) => {
+     let fileHandle = wasmfsOPFSFileHandles.get(fileID);
+     try {
+-      let writable = await fileHandle.createWritable({keepExistingData: true});
+-      await writable.truncate(size);
+-      await writable.close();
++      await wasmfsOPFSWithWritable(fileHandle, (writable) => writable.truncate(size));
++#if WASMFS_OPFS_CHANGE_EVENTS
++      await wasmfsOPFSNotify('update', fileHandle);
++#endif
+     } catch {
+       let err = -{{{ cDefs.EIO }}};
+       {{{ makeSetValue('errPtr', 0, 'err', 'i32') }}};
+@@ -459,12 +578,19 @@ addToLibrary({
+     wasmfsOPFSProxyFinish(ctx);
+   },
+ 
+-  _wasmfs_opfs_flush_access__deps: ['$wasmfsOPFSAccessHandles', '$wasmfsOPFSProxyFinish'],
++  _wasmfs_opfs_flush_access__deps: ['$wasmfsOPFSAccessHandles', '$wasmfsOPFSProxyFinish',
++#if WASMFS_OPFS_CHANGE_EVENTS
++    '$wasmfsOPFSNotifyWrite',
++#endif
++  ],
+   _wasmfs_opfs_flush_access__async: {{{ !PTHREADS }}},
+   _wasmfs_opfs_flush_access: async (ctx, accessID, errPtr) => {
+     let accessHandle = wasmfsOPFSAccessHandles.get(accessID);
+     try {
+       await accessHandle.flush();
++#if WASMFS_OPFS_CHANGE_EVENTS
++      await wasmfsOPFSNotifyWrite(accessID);
++#endif
+     } catch {
+       let err = -{{{ cDefs.EIO }}};
+       {{{ makeSetValue('errPtr', 0, 'err', 'i32') }}};
+diff --git a/src/settings.js b/src/settings.js
+index e7148433a..bd52daf5d 100644
+--- a/src/settings.js
++++ b/src/settings.js
+@@ -1827,6 +1827,11 @@ var FETCH_STREAMING = 0;
+ // [experimental]
+ var WASMFS = false;
+ 
++// Broadcast successful origin-private filesystem mutations on the
++// emscripten-wasmfs-opfs channel. Requires WASMFS.
++// [link]
++var WASMFS_OPFS_CHANGE_EVENTS = false;
++
+ // If set to 1, embeds all subresources in the emitted file as base64 string
+ // literals. Embedded subresources may include (but aren't limited to) wasm,
+ // asm.js, and static memory initialization code.
+diff --git a/system/lib/wasmfs/js_api.cpp b/system/lib/wasmfs/js_api.cpp
+index dba5fdb6d..8d979e196 100644
+--- a/system/lib/wasmfs/js_api.cpp
++++ b/system/lib/wasmfs/js_api.cpp
+@@ -100,10 +100,7 @@ int _wasmfs_write_file(const char* pathname, char* data, size_t data_size) {
+   }
+ 
+   auto offset = lockedFile.getSize();
+-  auto result = lockedFile.write((uint8_t*)data, data_size, offset);
+-  if (result != __WASI_ERRNO_SUCCESS) {
+-    return 0;
+-  }
++  auto written = lockedFile.write((uint8_t*)data, data_size, offset);
+ 
+   err = lockedFile.close();
+   if (err < 0) {
+@@ -111,7 +108,7 @@ int _wasmfs_write_file(const char* pathname, char* data, size_t data_size) {
+     abort();
+   }
+ 
+-  return data_size;
++  return written < 0 ? 0 : written;
+ }
+ 
+ int _wasmfs_mkdir(const char* path, int mode) {

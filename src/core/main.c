@@ -4,6 +4,21 @@
 #include <emscripten/eventloop.h>
 #include <jslib.h>
 #include <stdbool.h>
+#ifdef PYODIDE_WASMFS
+#include <emscripten/wasmfs.h>
+#endif
+
+#ifdef PYODIDE_WASMFS
+EMSCRIPTEN_KEEPALIVE int
+pyodide_mount_opfs(const char* path)
+{
+  static backend_t backend;
+  if (!backend) {
+    backend = wasmfs_create_opfs_backend();
+  }
+  return wasmfs_create_directory(path, 0777, backend);
+}
+#endif
 
 // The standard library is shipped as a zip file mounted at
 // /lib/python<major><minor>.zip

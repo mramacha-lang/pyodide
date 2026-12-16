@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <termios.h>
 
+// clang-format off
 EM_JS(int, wasmfs_terminal_size, (int fd, struct winsize* size), {
   const dimensions = Module.API.wasmfsTerminalSize?.(fd);
   if (!dimensions) {
@@ -21,6 +22,7 @@ EM_JS(int, wasmfs_terminal_size, (int fd, struct winsize* size), {
   }
   return 1;
 });
+// clang-format on
 
 // The Wasm syscall ABI lowers the C variadic ioctl argument to a pointer.
 int

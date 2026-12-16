@@ -14,7 +14,8 @@ export PYODIDE_EMSCRIPTEN_ROOT=/path/to/agent-foundry/emscripten
 export PYODIDE_EMSCRIPTEN_VERSION=7.0.6
 export PATH="/path/to/agent-foundry/emsdk/upstream/bin:$PATH"
 make all-but-packages
-playwright install chromium
+python -m pip install playwright
+playwright install chromium firefox
 pytest src/tests/test_wasmfs_opfs.py
 ```
 
@@ -67,11 +68,12 @@ PYODIDE_WASMFS_BROWSER=firefox pytest src/tests/test_wasmfs_opfs.py
 ## Verification
 
 The standalone build started in Node and in dedicated Firefox and Chromium
-workers with the Agent Foundry compiler. Chromium and Firefox each passed
-all 17 focused tests. The suite covered native
+workers with the Agent Foundry compiler. The 19 focused tests passed in both
+browsers. The suite covered native
 byte reads, writes and truncation, events at flush and close, ZIP and SQLite
 persistence, two workers sharing a browser lock, malformed paths, cross-mount
-rename errors, sparse reads and truncation, JavaScript file replacement, and
+rename errors, sparse reads and truncation, JavaScript file replacement,
+browser lock contention and recovery, a seeded file-operation workload, and
 handle release after worker termination. NumPy 2.4.6 and
 the chained shared-library fixture were rebuilt and loaded with the private
 ABI. Stock NumPy failed at the shared-memory import, as expected.

@@ -422,6 +422,71 @@ source.read_bytes().decode()
     )
 
 
+def test_recovers_after_browser_exclusive_handle_is_released(wasmfs_page):
+    page = wasmfs_page
+    page.evaluate(
+        """async () => {
+            const code = `
+                let access;
+                self.onmessage = async ({ data }) => {
+                    try {
+                        if (data === "open") {
+                            const root = await navigator.storage.getDirectory();
+                            const file = await root.getFileHandle("locked.bin", { create: true });
+                            access = await file.createSyncAccessHandle();
+                            access.write(new Uint8Array([17, 23]));
+                            access.flush();
+                        } else {
+                            access.close();
+                        }
+                        self.postMessage(null);
+                    } catch (error) {
+                        self.postMessage(String(error));
+                    }
+                };
+            `;
+            const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+            const holder = new Worker(url);
+            window.exclusiveHandle = command => new Promise((resolve, reject) => {
+                holder.onmessage = ({ data }) => data ? reject(new Error(data)) : resolve();
+                holder.onerror = reject;
+                holder.postMessage(command);
+            });
+            try {
+                await exclusiveHandle("open");
+            } finally {
+                URL.revokeObjectURL(url);
+            }
+        }"""
+    )
+    assert run_python(
+        page,
+        """
+import errno
+from pathlib import Path
+path = Path("/opfs/locked.bin")
+try:
+    with path.open("r+b"):
+        raise AssertionError("writable open unexpectedly succeeded")
+except OSError as exc:
+    assert exc.errno == errno.EACCES, exc
+list(path.read_bytes())
+""",
+        path="/opfs",
+    ) == [17, 23]
+    assert page.evaluate("events.filter(e => e.path.at(-1) === 'locked.bin')") == []
+    page.evaluate("exclusiveHandle('close')")
+    assert run_python(
+        page,
+        """
+with path.open("ab") as file:
+    file.write(bytes([31]))
+list(path.read_bytes())
+""",
+    ) == [17, 23, 31]
+    wait_for_event(page, "update", "locked.bin")
+
+
 def test_sparse_file_ranges_and_truncate(wasmfs_page):
     page = wasmfs_page
     assert (
@@ -452,6 +517,57 @@ offset + 1
             return [file.size, ...new Uint8Array(await file.slice(-3).arrayBuffer())];
         }"""
     ) == [(8 << 20) + 18, 0, 0, 0]
+
+
+def test_seeded_file_operations_match_the_browser_bytes(wasmfs_page):
+    page = wasmfs_page
+    python_digest = run_python(
+        page,
+        """
+import hashlib
+import random
+from io import BytesIO
+
+rng = random.Random(41)
+expected = BytesIO()
+with open("/opfs/состояние.bin", "w+b", buffering=0) as actual:
+    for _ in range(128):
+        offset = rng.randrange(32 * 1024)
+        operation = rng.choice(("read", "write", "truncate"))
+        if operation == "truncate":
+            actual.truncate(offset)
+            if offset > len(expected.getbuffer()):
+                position = expected.tell()
+                expected.seek(offset - 1)
+                expected.write(b"\\x00")
+                expected.seek(position)
+            else:
+                expected.truncate(offset)
+        else:
+            actual.seek(offset)
+            expected.seek(offset)
+            size = rng.randrange(1, 4096)
+            if operation == "write":
+                data = rng.randbytes(size)
+                assert actual.write(data) == expected.write(data)
+            else:
+                assert actual.read(size) == expected.read(size)
+    actual.seek(0)
+    assert actual.read() == expected.getvalue()
+hashlib.sha256(expected.getvalue()).hexdigest()
+""",
+        path="/opfs",
+    )
+    browser_digest = page.evaluate(
+        """async () => {
+            const root = await navigator.storage.getDirectory();
+            const file = await (await root.getFileHandle("состояние.bin")).getFile();
+            const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+            return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0"))
+                .join("");
+        }"""
+    )
+    assert browser_digest == python_digest
 
 
 def test_javascript_filesystem_replacement_reaches_python(wasmfs_page):

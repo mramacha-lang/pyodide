@@ -89,6 +89,8 @@ if (typeof AbortSignal !== "undefined" && AbortSignal.any) {
 
 API.LiteralMap = LiteralMap;
 
+const nodeMountInodes = new Map<string, number>();
+
 function ensureMountPathExists(path: string): void {
   Module.FS.mkdirTree(path);
   const { node } = Module.FS.lookupPath(path, {
@@ -660,7 +662,20 @@ export class PyodideAPI_ {
     }
 
     if (Module._pyodide_mount_opfs) {
-      Module.FS.mount(Module.NODEFS, { root: hostPath }, emscriptenPath);
+      const { FS, PATH } = Module;
+      const mountPath = PATH.normalize(
+        emscriptenPath.startsWith("/")
+          ? emscriptenPath
+          : PATH.join2(FS.cwd(), emscriptenPath),
+      );
+      FS.mkdirTree(mountPath);
+      if (nodeMountInodes.get(mountPath) === FS.stat(mountPath).ino) {
+        throw new Error(
+          `path '${emscriptenPath}' is already a file system mount point`,
+        );
+      }
+      FS.mount(Module.NODEFS, { root: hostPath }, mountPath);
+      nodeMountInodes.set(mountPath, FS.stat(mountPath).ino);
       return;
     }
     ensureMountPathExists(emscriptenPath);

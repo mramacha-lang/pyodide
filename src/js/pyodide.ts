@@ -458,6 +458,11 @@ async function finalizeSetup(
   // I think we want this initializeStreams call to happen after
   // packageIndexReady? I don't remember why.
   API.initializeStreams(config.stdin, config.stdout, config.stderr);
+  if (API.wasmfsStderrPath) {
+    // Match the legacy build's line buffering even when the current writer
+    // does not identify as a terminal.
+    API.sys.stdout.reconfigure.callKwargs({ line_buffering: true });
+  }
 
   return pyodide;
 }

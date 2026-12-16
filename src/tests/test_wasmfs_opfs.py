@@ -1,4 +1,4 @@
-"""Chromium integration tests for the standalone pthreads WasmFS build."""
+"""Browser integration tests for the standalone pthreads WasmFS build."""
 
 import os
 from pathlib import Path
@@ -23,6 +23,9 @@ self.onmessage = async ({ data }) => {
         }
         if (data.packages) {
             await py.loadPackage(data.packages);
+        }
+        if (data.writeFile) {
+            py.FS.writeFile(...data.writeFile);
         }
         let value;
         if (data.code !== undefined) {
@@ -416,4 +419,55 @@ source.read_bytes().decode()
             path="/opfs",
         )
         == "unchanged"
+    )
+
+
+def test_sparse_file_ranges_and_truncate(wasmfs_page):
+    page = wasmfs_page
+    assert (
+        run_python(
+            page,
+            r"""
+import os
+offset = (8 << 20) + 17
+with open("/opfs/sparse.bin", "w+b", buffering=0) as f:
+    f.seek(offset)
+    f.write(b"\x00\xff")
+    assert f.seek(0, os.SEEK_END) == offset + 2
+    f.seek(offset - 2)
+    assert f.read(4) == b"\x00\x00\x00\xff"
+    f.truncate(offset + 1)
+    assert os.fstat(f.fileno()).st_size == offset + 1
+offset + 1
+""",
+            path="/opfs",
+        )
+        == (8 << 20) + 18
+    )
+    wait_for_event(page, "update", "sparse.bin")
+    assert page.evaluate(
+        """async () => {
+            const root = await navigator.storage.getDirectory();
+            const file = await (await root.getFileHandle("sparse.bin")).getFile();
+            return [file.size, ...new Uint8Array(await file.slice(-3).arrayBuffer())];
+        }"""
+    ) == [(8 << 20) + 18, 0, 0, 0]
+
+
+def test_javascript_filesystem_replacement_reaches_python(wasmfs_page):
+    page = wasmfs_page
+    query = "message => guest.run(message)"
+    result = page.evaluate(
+        query, {"path": "/opfs", "writeFile": ["/opfs/shared.txt", "0123456789"]}
+    )
+    assert "error" not in result, result.get("error")
+    result = page.evaluate(query, {"writeFile": ["/opfs/shared.txt", "new"]})
+    assert "error" not in result, result.get("error")
+    wait_for_event(page, "update", "shared.txt")
+    assert (
+        run_python(
+            page,
+            '(__import__("pathlib").Path("/opfs/shared.txt").read_text())',
+        )
+        == "new"
     )

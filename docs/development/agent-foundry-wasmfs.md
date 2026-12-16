@@ -37,29 +37,49 @@ name is absent from the event. Content updates publish after flush or close.
 
 The upstream suite also needs the recipe-built core test packages. Build
 those for the same compiler and pthread configuration as the interpreter.
+The pinned Rust toolchain needs the `rust-src` component because its bundled
+WebAssembly standard library is compiled for unshared memory.
+
+```sh
+rustup component add rust-src --toolchain 1.93.0
+RUSTC_BOOTSTRAP=1 CARGO_UNSTABLE_BUILD_STD=std,panic_abort,panic_unwind \
+  make PYODIDE_PACKAGES=tag:pytest,tag:pyodide.test,numpy
+```
+
+Serve the local build with `python tools/serve_wasmfs.py --directory dist`.
 The standalone build uses the private development ABI tag `2026_99`.
 Public Pyodide binary wheels import unshared Wasm memory and cannot link into
 this pthreads build. Pure-Python wheels are independent of this memory ABI.
+The view returned by `PyProxy.getBuffer()` uses shared Wasm memory. For
+browser APIs such as `TextDecoder.decode()` that require an unshared buffer,
+pass a copy of the view.
 Memory snapshots are available in the original Pyodide build. The test configuration
 starts the WasmFS runtime from scratch and serves it with cross-origin
 isolation headers. The baseline uses the stock release and its own artifacts.
 
 ```sh
-pytest --runtime node,chrome,firefox
+pytest --runtime node
+pytest --runtime chrome
+pytest --runtime firefox
+PYODIDE_WASMFS_BROWSER=firefox pytest src/tests/test_wasmfs_opfs.py
 ```
 
 ## Verification
 
 The standalone build started in Node and in dedicated Firefox and Chromium
-workers with the Agent Foundry compiler. The Chromium suite covered native
+workers with the Agent Foundry compiler. Chromium and Firefox each passed
+all 17 focused tests. The suite covered native
 byte reads, writes and truncation, events at flush and close, ZIP and SQLite
 persistence, two workers sharing a browser lock, malformed paths, cross-mount
-rename errors, and handle release after worker termination. NumPy 2.4.6 and
+rename errors, sparse reads and truncation, JavaScript file replacement, and
+handle release after worker termination. NumPy 2.4.6 and
 the chained shared-library fixture were rebuilt and loaded with the private
 ABI. Stock NumPy failed at the shared-memory import, as expected.
 
-The full Pyodide compatibility matrix is still in progress. The standalone
-variant currently lacks the legacy `mountNativeFS` and `useNodeSockFS` APIs,
-IDBFS, PROXYFS, WORKERFS, and interpreter snapshots. These are outside the
-native OPFS path and need separate compatibility work to pass the
-corresponding upstream tests.
+The first full upstream runs of the port reported 764 passes, 53 failures,
+and 89 errors in Node and 838 passes, 45 failures, and 9 errors in Chromium.
+These runs preceded fixes to process environment, terminal I/O, JavaScript
+file replacement, and rebuilding the Rust test wheels. The standalone variant
+currently lacks `mountNativeFS`, `useNodeSockFS`, IDBFS, PROXYFS, WORKERFS,
+and interpreter snapshots. The test build includes representative native
+wheels. It does not include the complete Pyodide package catalog.

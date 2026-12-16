@@ -270,6 +270,13 @@ function initializeWasmFSStreams() {
     ["stdout", cDefs.O_WRONLY],
     ["stderr", cDefs.O_WRONLY],
   ] as const;
+  API.wasmfsTerminalSize = (fd) => {
+    const name = streams[fd]?.[0];
+    const devops = name && DEVOPS[DEVS[name]];
+    if (devops && devops.isatty) {
+      return TTY_OPS.ioctl_tiocgwinsz({ ops: TTY_OPS, devops });
+    }
+  };
   for (const [fd, [name, mode]] of streams.entries()) {
     const dev = FS.makedev(major, fd);
     DEVS[name] = dev;

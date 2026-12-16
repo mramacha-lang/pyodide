@@ -22,12 +22,13 @@ export PYODIDE_EMSCRIPTEN_ROOT
 export PYODIDE_WASMFS
 export PYODIDE_ABI_VERSION ?= 2026_99
 export PTHREAD_FLAG = -pthread
+WASMFS_RUSTFLAGS = -C link-arg=-pthread -C target-feature=+atomics,+bulk-memory
 EXTRA_CFLAGS += -pthread -DPYODIDE_WASMFS
 EXTRA_LDFLAGS += -pthread -Wno-pthreads-mem-growth
-WASMFS_LDFLAGS = -sWASMFS -sWASMFS_OPFS_CHANGE_EVENTS -sPTHREAD_POOL_SIZE=1
+WASMFS_LDFLAGS = -sWASMFS -sWASMFS_OPFS_CHANGE_EVENTS -sPTHREAD_POOL_SIZE=1 -Wl,--wrap=__syscall_ioctl -Wl,--wrap=isatty
 FILESYSTEM_LIBS = -lnodefs.js
 FILESYSTEM_RUNTIME_METHODS = NODEFS,callMain
-WASMFS_LINK_OBJECTS = src/core/wasmfs-html5-callback.o
+WASMFS_LINK_OBJECTS = src/core/wasmfs-html5-callback.o src/core/wasmfs_streams.o
 WORKER_FILESYSTEM_LIB =
 LIBGL_TARGET = libgl-mt-getprocaddr
 WASM_AS = wasm-as
@@ -36,7 +37,7 @@ endif
 export PYODIDE_ABI_VERSION ?= 2026_0
 
 export RUST_TOOLCHAIN ?= 1.93.0
-export RUSTFLAGS = -C link-arg=-sSIDE_MODULE=2
+export RUSTFLAGS = -C link-arg=-sSIDE_MODULE=2 $(WASMFS_RUSTFLAGS)
 
 # URL to the prebuilt packages
 export PYODIDE_PREBUILT_PACKAGES_BASE=https://github.com/pyodide/pyodide-recipes/releases/download/314-20260911

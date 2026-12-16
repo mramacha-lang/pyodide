@@ -75,7 +75,10 @@ def test_string_conversion2(selenium, s):
         """
         (s_encoded) => {
             let buf = s_encoded.getBuffer();
-            self.sjs = self.decoder.decode(buf.data);
+            const bytes = buf.data;
+            self.sjs = self.decoder.decode(
+                bytes.buffer instanceof ArrayBuffer ? bytes : bytes.slice()
+            );
             buf.release();
             return sjs
         }
@@ -109,7 +112,10 @@ def test_string_conversion_blns(selenium):
             """
             (s_encoded) => {
                 let buf = s_encoded.getBuffer();
-                self.sjs = self.decoder.decode(buf.data);
+                const bytes = buf.data;
+                self.sjs = self.decoder.decode(
+                    bytes.buffer instanceof ArrayBuffer ? bytes : bytes.slice()
+                );
                 buf.release();
                 return sjs
             }

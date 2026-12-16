@@ -56,12 +56,14 @@ export function createSettings(
     noImageDecoding: true,
     noAudioDecoding: true,
     noWasmDecoding: false,
-    preRun: WASMFS_BUILD ? [] : initializeFilesystem,
+    // Emscripten may cache the process environment while initializing WasmFS.
+    preRun: WASMFS_BUILD ? [setEnvironment(config.env)] : initializeFilesystem,
     noInitialRun: WASMFS_BUILD || undefined,
     initializeRuntimeFilesystem: WASMFS_BUILD
       ? async (module) => {
           // WasmFS can call into Wasm only after initRuntime. Install the
           // Python files then start CPython manually.
+          initializeWasmFS(module);
           for (const initialize of initializeFilesystem) {
             await initialize(module);
           }
@@ -91,6 +93,34 @@ export function createSettings(
     instantiateWasm: getInstantiateWasmFunc(config.indexURL),
   };
   return settings;
+}
+
+function initializeWasmFS(module: PyodideModule): void {
+  const { FS } = module;
+  FS.filesystems = { NODEFS: module.NODEFS };
+  // The WasmFS convenience function always appends. Preserve Pyodide's
+  // public Emscripten API, whose default write flags truncate the file.
+  FS.writeFile = (path, data, options) => {
+    if (typeof data !== "string" && !ArrayBuffer.isView(data)) {
+      throw new TypeError("Unsupported data type");
+    }
+    const bytes =
+      typeof data === "string"
+        ? new TextEncoder().encode(data)
+        : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    const stream = FS.open(path, options?.flags ?? "w");
+    try {
+      for (let offset = 0; offset < bytes.length; ) {
+        const written = FS.write(stream, bytes, offset, bytes.length - offset);
+        if (written <= 0) {
+          throw new FS.ErrnoError(module.ERRNO_CODES.EIO);
+        }
+        offset += written;
+      }
+    } finally {
+      FS.close(stream);
+    }
+  };
 }
 
 /**
@@ -208,7 +238,7 @@ function getFileSystemInitializationFuncs(
   return [
     installStdlib(stdLibURL),
     createHomeDirectory(config.env.HOME),
-    setEnvironment(config.env),
+    ...(WASMFS_BUILD ? [] : [setEnvironment(config.env)]),
     (Module) => {
       if (!Module._pyodide_mount_opfs) {
         initializeNativeFS(Module);

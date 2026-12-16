@@ -577,6 +577,7 @@ export interface API {
   LiteralMap: any;
   sitePackages: string;
   wasmfsStderrPath?: string;
+  wasmfsTerminalSize?: (fd: number) => readonly [number, number] | undefined;
   initializeNodeSockFS: typeof initializeNodeSockFS;
 
   _nodeSock: {

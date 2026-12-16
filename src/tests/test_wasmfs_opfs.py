@@ -4,7 +4,6 @@ import os
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import sync_playwright
 from pytest_pyodide import spawn_web_server
 
 pytestmark = pytest.mark.skipif(
@@ -73,6 +72,8 @@ PAGE_INIT = """
 
 @pytest.fixture
 def wasmfs_page(request, tmp_path):
+    from playwright.sync_api import sync_playwright
+
     dist = Path(request.config.getoption("--dist-dir")).resolve()
     headers = {
         "Cross-Origin-Opener-Policy": "same-origin",

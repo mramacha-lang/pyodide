@@ -15,7 +15,7 @@ export PYODIDE_EMSCRIPTEN_VERSION=7.0.6
 export PATH="/path/to/agent-foundry/emsdk/upstream/bin:$PATH"
 make all-but-packages
 python -m pip install playwright
-playwright install chromium firefox
+playwright install chromium firefox webkit
 pytest src/tests/test_wasmfs_opfs.py
 ```
 
@@ -31,7 +31,12 @@ a dedicated origin when testing untrusted scripts. Changing Python's current
 working directory establishes the default path for relative access.
 
 Pyodide executes on the dedicated worker. WasmFS uses an Emscripten pthread
-for the browser's synchronous access handles. The patched backend publishes
+for the browser's synchronous access handles. Python thread creation retains
+Pyodide's usual unsupported behavior because exhausting the browser's worker
+pool can otherwise deadlock. When several workers write the same files,
+coordinate their calls through the same Web Lock.
+
+The patched backend publishes
 same-origin mutations on the `emscripten-wasmfs-opfs` BroadcastChannel. An
 event path is relative to the browser's OPFS root, so the JavaScript mount
 name is absent from the event. Content updates publish after flush or close.
@@ -63,13 +68,17 @@ pytest --runtime node
 pytest --runtime chrome
 pytest --runtime firefox
 PYODIDE_WASMFS_BROWSER=firefox pytest src/tests/test_wasmfs_opfs.py
+PYODIDE_WASMFS_BROWSER=webkit pytest src/tests/test_wasmfs_opfs.py
 ```
+
+The browser tests use a fresh persistent profile for each case. OPFS is
+unavailable in WebKit's ephemeral Playwright profiles.
 
 ## Verification
 
-The standalone build started in Node and in dedicated Firefox and Chromium
-workers with the Agent Foundry compiler. The 19 focused tests passed in both
-browsers. The suite covered native
+The standalone build started in Node and in dedicated Chromium, Firefox and
+WebKit workers with the Agent Foundry compiler. The first 19 focused tests
+passed in each browser. The suite covered native
 byte reads, writes and truncation, events at flush and close, ZIP and SQLite
 persistence, two workers sharing a browser lock, malformed paths, cross-mount
 rename errors, sparse reads and truncation, JavaScript file replacement,

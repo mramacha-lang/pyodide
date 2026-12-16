@@ -1935,6 +1935,11 @@ def test_static_import(selenium_standalone_noload, tmp_path, httpserver):
         "./pyodide.asm.mjs", f"./{hiding_dir}/pyodide.asm.mjs"
     )
     test_html_content = test_html.encode()
+    headers = {
+        "Access-Control-Allow-Origin": "*",
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Cross-Origin-Embedder-Policy": "require-corp",
+    }
 
     # Setup httpserver to serve all necessary files
     httpserver.expect_oneshot_request(
@@ -1942,18 +1947,17 @@ def test_static_import(selenium_standalone_noload, tmp_path, httpserver):
     ).respond_with_data(
         test_html_content,
         content_type="text/html",
-        headers={"Access-Control-Allow-Origin": "*"},
+        headers=headers,
         status=200,
     )
 
     # Serve the moved pyodide.asm.mjs file
     pyodide_asm_data = (tmp_path / hiding_dir / "pyodide.asm.mjs").read_bytes()
-    httpserver.expect_oneshot_request(
-        f"/{hiding_dir}/pyodide.asm.mjs"
-    ).respond_with_data(
+    # The WasmFS pthread loads the same module as the main runtime.
+    httpserver.expect_request(f"/{hiding_dir}/pyodide.asm.mjs").respond_with_data(
         pyodide_asm_data,
         content_type="application/javascript",
-        headers={"Access-Control-Allow-Origin": "*"},
+        headers=headers,
         status=200,
     )
 
@@ -1984,7 +1988,7 @@ def test_static_import(selenium_standalone_noload, tmp_path, httpserver):
             httpserver.expect_request(f"/{file_name}").respond_with_data(
                 file_data,
                 content_type=content_type,
-                headers={"Access-Control-Allow-Origin": "*"},
+                headers=headers,
                 status=200,
             )
 

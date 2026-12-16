@@ -72,7 +72,7 @@ PAGE_INIT = """
 
 
 @pytest.fixture
-def wasmfs_page(request):
+def wasmfs_page(request, tmp_path):
     dist = Path(request.config.getoption("--dist-dir")).resolve()
     headers = {
         "Cross-Origin-Opener-Policy": "same-origin",
@@ -83,10 +83,12 @@ def wasmfs_page(request):
             browser_type = getattr(
                 playwright, os.environ.get("PYODIDE_WASMFS_BROWSER", "chromium")
             )
-            with browser_type.launch(
-                executable_path=os.environ.get("CHROMIUM_EXECUTABLE")
-            ) as browser:
-                page = browser.new_page()
+            # WebKit's ephemeral contexts reject OPFS access.
+            with browser_type.launch_persistent_context(
+                tmp_path / "browser-profile",
+                executable_path=os.environ.get("CHROMIUM_EXECUTABLE"),
+            ) as context:
+                page = context.new_page()
 
                 def worker_source(route):
                     route.fulfill(
@@ -485,6 +487,31 @@ list(path.read_bytes())
 """,
     ) == [17, 23, 31]
     wait_for_event(page, "update", "locked.bin")
+
+
+def test_python_thread_start_does_not_block_opfs(wasmfs_page):
+    assert (
+        run_python(
+            wasmfs_page,
+            """
+from pathlib import Path
+from threading import Thread
+
+try:
+    Thread(target=lambda: None).start()
+except RuntimeError as exc:
+    assert "can't start new thread" in str(exc)
+else:
+    raise AssertionError("Python threads should remain unavailable")
+
+path = Path("/opfs/still-usable.txt")
+path.write_text("ok")
+path.read_text()
+""",
+            path="/opfs",
+        )
+        == "ok"
+    )
 
 
 def test_sparse_file_ranges_and_truncate(wasmfs_page):

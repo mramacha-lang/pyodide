@@ -108,7 +108,7 @@ function initializeWasmFS(module: PyodideModule): void {
       typeof data === "string"
         ? new TextEncoder().encode(data)
         : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-    const stream = FS.open(path, options?.flags ?? "w");
+    const stream = FS.open(path, options?.flags ?? "w", options?.mode);
     try {
       for (let offset = 0; offset < bytes.length; ) {
         const written = FS.write(stream, bytes, offset, bytes.length - offset);

@@ -1,0 +1,14 @@
+--- a/Python/thread_pthread.h
++++ b/Python/thread_pthread.h
+@@ -246,6 +246,11 @@
+ static int
+ do_start_joinable_thread(void (*func)(void *), void *arg, pthread_t* out_id)
+ {
++#ifdef PYODIDE_WASMFS
++    // Pyodide reserves the preloaded browser thread for the WasmFS backend.
++    // Starting a Python thread can block on the same JS event loop.
++    return -1;
++#endif
+     pthread_t th;
+     int status;
+ #if defined(THREAD_STACK_SIZE) || defined(PTHREAD_SYSTEM_SCHED_SUPPORTED)

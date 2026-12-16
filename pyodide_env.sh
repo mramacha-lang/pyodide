@@ -4,6 +4,14 @@
 # shellcheck disable=SC2164
 ROOT=$(cd -- "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 ; pwd -P)
 
+if [[ -n "${PYODIDE_WASMFS:-}" ]]; then
+    export PATH="$ROOT/node_modules/.bin:$PYODIDE_EMSCRIPTEN_ROOT:$PATH"
+    export EM_DIR="$PYODIDE_EMSCRIPTEN_ROOT"
+    export EM_CONFIG="${EM_CONFIG:-$PYODIDE_EMSCRIPTEN_ROOT/.emscripten}"
+    export EM_CACHE="${EM_CACHE:-$ROOT/build/emscripten-cache}"
+    return
+fi
+
 # emsdk_env.sh is fairly noisy, and suppress error message if the file doesn't
 # exist yet (i.e. before building emsdk)
 # shellcheck source=/dev/null

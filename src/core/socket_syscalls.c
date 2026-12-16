@@ -24,7 +24,7 @@ syscall_syncify(JsVal promise);
 // Returns a Promise for NodeSock fds, null for everything else.
 // When null, C code falls through to the original Emscripten implementation.
 EM_JS(JsVal, _maybe_connect_async, (int fd, intptr_t addr, int addrlen), {
-  var sock = Module.SOCKFS.getSocket(fd);
+  var sock = Module.SOCKFS?.getSocket(fd);
 
   // Will return null for non-NodeSock fds.
   if (!sock?.sock_ops?.connectAsync)
@@ -40,7 +40,7 @@ EM_JS(JsVal, _maybe_connect_async, (int fd, intptr_t addr, int addrlen), {
 //   0       — connection closed (EOF)
 //   number < 0 — errno (e.g. -EAGAIN for non-blocking with no data)
 EM_JS(JsVal, _maybe_recvfrom_async, (int fd, intptr_t buf, int len), {
-  var sock = Module.SOCKFS.getSocket(fd);
+  var sock = Module.SOCKFS?.getSocket(fd);
 
   // Will return null for non-NodeSock fds.
   if (!sock?.sock_ops?.recvmsgAsync)
@@ -59,7 +59,7 @@ EM_JS(JsVal, _maybe_recvfrom_async, (int fd, intptr_t buf, int len), {
 
 // Returns a Promise for NodeSock fds, null for everything else.
 EM_JS(JsVal, _maybe_sendto_async, (int fd, intptr_t message, int length), {
-  var sock = Module.SOCKFS.getSocket(fd);
+  var sock = Module.SOCKFS?.getSocket(fd);
 
   // Will return null for non-NodeSock fds.
   if (!sock?.sock_ops?.sendmsgAsync)
@@ -75,7 +75,7 @@ EM_JS(JsVal, _maybe_sendto_async, (int fd, intptr_t message, int length), {
 // The return value indicates whether the operation was handled by this function
 // If true, the result is stored in *result
 EM_JS(bool, _try_fcntl64, (int fd, int cmd, int arg, int* result), {
-  var sock = Module.SOCKFS.getSocket(fd);
+  var sock = Module.SOCKFS?.getSocket(fd);
 
   if (!sock?.sock_ops?.fcntl64)
     return false;
@@ -92,7 +92,7 @@ EM_JS(bool, _try_fcntl64, (int fd, int cmd, int arg, int* result), {
 // CPython socket timeouts call poll() before recv(). Emscripten's poll is
 // synchronous, but NodeSock readiness depends on the async receive pump.
 EM_JS(JsVal, _maybe_poll_async, (intptr_t fds, int nfds, int timeout), {
-  if (!Module.SOCKFS.pollAsync) {
+  if (!Module.SOCKFS?.pollAsync) {
     return null;
   }
 
@@ -105,7 +105,7 @@ EM_JS(JsVal, _maybe_poll_async, (intptr_t fds, int nfds, int timeout), {
     if (!stream) {
       continue;
     }
-    var sock = Module.SOCKFS.getSocket(fd);
+    var sock = Module.SOCKFS?.getSocket(fd);
     if (!sock?.sock_ops?.pollAsync) {
       return null;
     }
@@ -117,7 +117,7 @@ EM_JS(JsVal, _maybe_poll_async, (intptr_t fds, int nfds, int timeout), {
 // Returns true if the operation was handled, false otherwise.
 // If true, the result is stored in *result
 EM_JS(bool, _try_shutdown, (int fd, int how, int* result), {
-  var sock = Module.SOCKFS.getSocket(fd);
+  var sock = Module.SOCKFS?.getSocket(fd);
 
   if (!sock?.sock_ops?.shutdown)
     return false;
@@ -202,6 +202,7 @@ int __wrap___syscall_shutdown(int fd, int how, int d1, int d2, int d3, int d4)
 
 // clang-format on
 
+#ifndef PYODIDE_WASMFS
 int
 __syscall_setsockopt(int sockfd,
                      int level,
@@ -217,3 +218,4 @@ __syscall_setsockopt(int sockfd,
   // TODO: Replace with a more appropriate error code.
   return 0;
 }
+#endif

@@ -3553,7 +3553,8 @@ JsBuffer_DecodeString_js,
   const decoder = new TextDecoder(encoding_js, { fatal: true, ignoreBOM: true });
   let res;
   try {
-    res = decoder.decode(buffer);
+    const bytes = bufferAsUint8Array(buffer);
+    res = decoder.decode(bytes.buffer instanceof ArrayBuffer ? bytes : bytes.slice());
   } catch (e) {
     if (e instanceof TypeError) {
       // Decoding error

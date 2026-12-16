@@ -1,0 +1,49 @@
+--- a/Python/emscripten_trampoline.c
++++ b/Python/emscripten_trampoline.c
+@@ -1,6 +1,9 @@
+ #if defined(PY_CALL_TRAMPOLINE)
+ 
+ #include <emscripten.h>             // EM_JS, EM_JS_DEPS
++#ifdef PYODIDE_WASMFS
++#include <emscripten/threading.h>
++#endif
+ #include <Python.h>
+ #include "pycore_runtime.h"         // _PyRuntime
+ 
+@@ -55,18 +58,17 @@
+ }
+ // Try to compile wasm-gc trampoline if possible.
+ function getPyEMTrampolinePtr() {
+-    let trampolineModule;
+     try {
+-        trampolineModule = getWasmTrampolineModule();
++        const trampolineModule = getWasmTrampolineModule();
++        const trampolineInstance = new WebAssembly.Instance(trampolineModule, {
++            env: { __indirect_function_table: wasmTable, memory: wasmMemory },
++        });
++        return addFunction(trampolineInstance.exports.trampoline_call);
+     } catch (e) {
+         // Compilation error due to missing wasm-gc support, fall back to JS
+         // trampoline
+         return 0;
+     }
+-    const trampolineInstance = new WebAssembly.Instance(trampolineModule, {
+-        env: { __indirect_function_table: wasmTable, memory: wasmMemory },
+-    });
+-    return addFunction(trampolineInstance.exports.trampoline_call);
+ }
+ // We have to be careful to work correctly with memory snapshots -- the value of
+ // _PyRuntimeState.emscripten_trampoline needs to reflect whether wasm-gc is
+@@ -87,6 +89,12 @@
+                      PyObject* args,
+                      PyObject* kw)
+ {
++#ifdef PYODIDE_WASMFS
++    // The GC trampoline was added to the main runtime worker's table.
++    if (!emscripten_is_main_runtime_thread()) {
++        return _PyEM_TrampolineCall_JS(func, self, args, kw);
++    }
++#endif
+     TrampolineFunc trampoline = _PyRuntime.emscripten_trampoline;
+     if (trampoline == 0) {
+         return _PyEM_TrampolineCall_JS(func, self, args, kw);

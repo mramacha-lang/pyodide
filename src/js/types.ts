@@ -294,6 +294,9 @@ export interface EmscriptenModule {
   ERRNO_CODES: { [k: string]: number };
   stringToNewUTF8(x: string): number;
   stringToUTF8OnStack: (str: string) => number;
+  _pyodide_mount_opfs?: (path: number) => number;
+  NODEFS?: any;
+  callMain: (args: readonly string[]) => void;
   HEAP8: Uint8Array;
   HEAPU8: Uint8Array;
   HEAP32: Int32Array;
@@ -573,6 +576,7 @@ export interface API {
   pyVersionTuple: [number, number, number];
   LiteralMap: any;
   sitePackages: string;
+  wasmfsStderrPath?: string;
   initializeNodeSockFS: typeof initializeNodeSockFS;
 
   _nodeSock: {

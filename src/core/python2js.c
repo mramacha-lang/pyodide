@@ -167,9 +167,8 @@ _python2js_long(PyObject* x)
 // length regresses).
 //
 // Caveats handled in _python2js_ascii:
-//   - TextDecoder.decode throws on a view backed by a SharedArrayBuffer.
-//     Pyodide's heap is not SAB-backed today, but we guard against it (and fall
-//     back to the loop) for safety, mirroring Emscripten's UTF8ToString.
+//   - TextDecoder.decode requires an unshared buffer. With pthreads,
+//     copy the exact byte range before decoding.
 //
 //
 // Q: Is it okay to use str += more_str in a loop? Does this perform a lot of
@@ -186,9 +185,7 @@ _python2js_long(PyObject* x)
 EM_JS_VAL(JsVal, _python2js_ascii, (const char* ptr, int len), {
   // TextDecoder beats the loop only once strings get long enough; the measured
   // crossover is around 44-48 chars and we use 64 for margin (see the FAQ
-  // above). TextDecoder.decode also throws on a SharedArrayBuffer-backed view,
-  // so only take the fast path on a plain ArrayBuffer (Pyodide's heap today).
-  // Both checks are cheap, so we leave them inline rather than hoisting.
+  // above). Copy only when the heap uses shared memory.
   if (len >= 64) {
     // Cache one TextDecoder instance. The `"latin1"` label is windows-1252, but
     // it agrees with ASCII over 0x00-0x7F, which is all we feed it.
@@ -196,7 +193,9 @@ EM_JS_VAL(JsVal, _python2js_ascii, (const char* ptr, int len), {
     if (!decoder) {
       decoder = Module._asciiTextDecoder = new TextDecoder("latin1");
     }
-    return decoder.decode(Module.HEAPU8.subarray(ptr, ptr + len));
+    const bytes = Module.HEAPU8.subarray(ptr, ptr + len);
+    // TextDecoder only accepts unshared backing buffers.
+    return decoder.decode(bytes.buffer instanceof ArrayBuffer ? bytes : bytes.slice());
   }
   let jsstr = "";
   for (let i = 0; i < len; ++i) {

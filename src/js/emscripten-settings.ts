@@ -7,6 +7,8 @@ import { API, PreRunFunc, type PyodideModule, type FSType } from "./types";
 import { getJsvErrorImport } from "generated/jsverror";
 import { RUNTIME_ENV } from "./environments";
 
+declare const WASMFS_BUILD: boolean;
+
 /**
  * @private
  * @hidden
@@ -31,6 +33,7 @@ export interface EmscriptenSettings {
   readonly API: API;
   readonly locateFile: (file: string) => string;
 
+  initializeRuntimeFilesystem?: (module: PyodideModule) => Promise<void>;
   noInitialRun?: boolean;
   INITIAL_MEMORY?: number;
   exitCode?: number;
@@ -44,12 +47,27 @@ export interface EmscriptenSettings {
 export function createSettings(
   config: PyodideConfigWithDefaults,
 ): EmscriptenSettings {
+  if (WASMFS_BUILD && (config._loadSnapshot || config._makeSnapshot)) {
+    throw new Error("Memory snapshots require the legacy filesystem build");
+  }
   const API = { config, runtimeEnv: RUNTIME_ENV } as API;
+  const initializeFilesystem = getFileSystemInitializationFuncs(config);
   const settings: EmscriptenSettings = {
     noImageDecoding: true,
     noAudioDecoding: true,
     noWasmDecoding: false,
-    preRun: getFileSystemInitializationFuncs(config),
+    preRun: WASMFS_BUILD ? [] : initializeFilesystem,
+    noInitialRun: WASMFS_BUILD || undefined,
+    initializeRuntimeFilesystem: WASMFS_BUILD
+      ? async (module) => {
+          // WasmFS can call into Wasm only after initRuntime. Install the
+          // Python files then start CPython manually.
+          for (const initialize of initializeFilesystem) {
+            await initialize(module);
+          }
+          module.callMain(config.args);
+        }
+      : undefined,
     print: config.stdout,
     printErr: config.stderr,
     onExit(code) {
@@ -116,11 +134,11 @@ function callFsInitHook(
   }
   return [
     async (Module) => {
-      Module.addRunDependency("fsInitHook");
+      if (!WASMFS_BUILD) Module.addRunDependency("fsInitHook");
       try {
         await fsInit(Module.FS, { sitePackages: Module.API.sitePackages });
       } finally {
-        Module.removeRunDependency("fsInitHook");
+        if (!WASMFS_BUILD) Module.removeRunDependency("fsInitHook");
       }
     },
   ];
@@ -158,16 +176,17 @@ function installStdlib(stdlibURL: string): PreRunFunc {
     // computation finds it. This prevents a warning about not finding it at
     // startup.
     Module.FS.mkdirTree(`/lib/python${pymajor}.${pyminor}/lib-dynload`);
-    Module.addRunDependency("install-stdlib");
+    if (!WASMFS_BUILD) Module.addRunDependency("install-stdlib");
 
     try {
       const stdlib = await stdlibPromise;
       Module.FS.writeFile(`/lib/python${pymajor}${pyminor}.zip`, stdlib);
     } catch (e) {
+      if (WASMFS_BUILD) throw e;
       console.error("Error occurred while installing the standard library:");
       console.error(e);
     } finally {
-      Module.removeRunDependency("install-stdlib");
+      if (!WASMFS_BUILD) Module.removeRunDependency("install-stdlib");
     }
   };
 }
@@ -190,7 +209,11 @@ function getFileSystemInitializationFuncs(
     installStdlib(stdLibURL),
     createHomeDirectory(config.env.HOME),
     setEnvironment(config.env),
-    initializeNativeFS,
+    (Module) => {
+      if (!Module._pyodide_mount_opfs) {
+        initializeNativeFS(Module);
+      }
+    },
     ...callFsInitHook(config.fsInit),
   ];
 }

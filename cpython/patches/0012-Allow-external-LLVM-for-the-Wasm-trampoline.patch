@@ -1,0 +1,12 @@
+--- a/Makefile.pre.in
++++ b/Makefile.pre.in
+@@ -3109,7 +3109,7 @@
+ 	$(CC) -c $(PY_CORE_CFLAGS) -o $@ $<
+ 
++PYODIDE_WASM_CLANG ?= $$(dirname $$(dirname $(CC)))/bin/clang
+ Python/emscripten_trampoline_inner.wasm: $(srcdir)/Python/emscripten_trampoline_inner.c
+-	# emcc has a path that ends with emsdk/upstream/emscripten/emcc, we're looking for emsdk/upstream/bin/clang.
+-	$$(dirname $$(dirname $(CC)))/bin/clang -o $@ $< -mgc -O2 -Wl,--no-entry -Wl,--import-table -Wl,--import-memory -target wasm32-unknown-unknown -nostdlib
++	"$(PYODIDE_WASM_CLANG)" -o $@ $< -mgc -O2 $(PYODIDE_WASM_TRAMPOLINE_FLAGS) -Wl,--no-entry -Wl,--import-table -Wl,--import-memory -target wasm32-unknown-unknown -nostdlib
+ 
+ Python/emscripten_trampoline_wasm.c: Python/emscripten_trampoline_inner.wasm

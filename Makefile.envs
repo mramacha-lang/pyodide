@@ -1,11 +1,39 @@
 export PYVERSION ?= 3.14.2
 export PYODIDE_EMSCRIPTEN_VERSION ?= 5.0.3
 export PYODIDE_VERSION ?= 314.0.8
-export PYODIDE_ABI_VERSION ?= 2026_0
+
 
 export PYTHON_ARCHIVE_SHA256=c609e078adab90e2c6bacb6afafacd5eaf60cd94cf670f1e159565725fcd448d
 
 export SED ?= sed
+WASM_AS = ./emsdk/emsdk/upstream/bin/wasm-as
+CPYTHON_EMSDK_ENV = . $(PYODIDE_ROOT)/emsdk/emsdk/emsdk_env.sh
+FILESYSTEM_LIBS = -lidbfs.js -lnodefs.js -lproxyfs.js
+WORKER_FILESYSTEM_LIB = -lworkerfs.js
+LIBGL_TARGET = libgl
+FILESYSTEM_RUNTIME_METHODS = DNS
+
+# An independently installed, patched Agent Foundry Emscripten checkout.
+ifdef PYODIDE_WASMFS
+ifndef PYODIDE_EMSCRIPTEN_ROOT
+$(error PYODIDE_EMSCRIPTEN_ROOT must identify the patched Emscripten checkout)
+endif
+export PYODIDE_EMSCRIPTEN_ROOT
+export PYODIDE_WASMFS
+export PYODIDE_ABI_VERSION ?= 2026_99
+export PTHREAD_FLAG = -pthread
+EXTRA_CFLAGS += -pthread -DPYODIDE_WASMFS
+EXTRA_LDFLAGS += -pthread -Wno-pthreads-mem-growth
+WASMFS_LDFLAGS = -sWASMFS -sWASMFS_OPFS_CHANGE_EVENTS -sPTHREAD_POOL_SIZE=1
+FILESYSTEM_LIBS = -lnodefs.js
+FILESYSTEM_RUNTIME_METHODS = NODEFS,callMain
+WASMFS_LINK_OBJECTS = src/core/wasmfs-html5-callback.o
+WORKER_FILESYSTEM_LIB =
+LIBGL_TARGET = libgl-mt-getprocaddr
+WASM_AS = wasm-as
+CPYTHON_EMSDK_ENV = :
+endif
+export PYODIDE_ABI_VERSION ?= 2026_0
 
 export RUST_TOOLCHAIN ?= 1.93.0
 export RUSTFLAGS = -C link-arg=-sSIDE_MODULE=2
@@ -174,11 +202,10 @@ export MAIN_MODULE_LDFLAGS_COMMON= $(LDFLAGS_BASE) \
 	-llzma \
 	-lsqlite3 \
 	-lzstd \
-	-lidbfs.js \
-	-lnodefs.js \
-	-lproxyfs.js
+	$(FILESYSTEM_LIBS) \
+	$(WASMFS_LDFLAGS)
 
-EXPORTED_RUNTIME_METHODS=wasmTable,ERRNO_CODES,DNS
+EXPORTED_RUNTIME_METHODS=wasmTable,ERRNO_CODES,$(FILESYSTEM_RUNTIME_METHODS)
 
 export MAIN_MODULE_LDFLAGS= $(MAIN_MODULE_LDFLAGS_COMMON) \
 	-s ENVIRONMENT=web,webview,worker,node,shell \
@@ -192,7 +219,7 @@ export MAIN_MODULE_LDFLAGS= $(MAIN_MODULE_LDFLAGS_COMMON) \
 	-s EXIT_RUNTIME \
 	\
 	-lstdc++ \
-	-lworkerfs.js \
+	$(WORKER_FILESYSTEM_LIB) \
 	-lwebsocket.js \
 	-leventloop.js \
 	\

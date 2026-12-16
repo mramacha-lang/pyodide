@@ -28,7 +28,13 @@ function toDefines(o, path = "") {
 
 const cdefsFile = join(__dirname, "struct_info_generated.json");
 const origConstants = JSON.parse(readFileSync(cdefsFile));
-const constants = { DEBUG, SOURCEMAP, cDefs: origConstants.defines };
+const WASMFS_BUILD = !!process.env.PYODIDE_WASMFS;
+const constants = {
+  DEBUG,
+  SOURCEMAP,
+  WASMFS_BUILD,
+  cDefs: origConstants.defines,
+};
 const DEFINES = Object.fromEntries(toDefines(constants));
 
 export const dest = (output) => join(__dirname, "..", "..", output);

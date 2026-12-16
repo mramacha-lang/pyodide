@@ -567,6 +567,9 @@ export class PyodideAPI_ {
     // TODO: support sync file system
     // sync: boolean = false
   ): Promise<NativeFS> {
+    if (Module._pyodide_mount_opfs) {
+      throw new Error("mountNativeFS requires the legacy filesystem build");
+    }
     if (fileSystemHandle.constructor.name !== "FileSystemDirectoryHandle") {
       throw new TypeError(
         `Expected argument 'fileSystemHandle' to be a FileSystemDirectoryHandle`,
@@ -590,6 +593,51 @@ export class PyodideAPI_ {
   }
 
   /**
+   * Mount the current origin's OPFS at a new absolute path in the WasmFS
+   * build. Call from a dedicated browser worker on a cross-origin isolated
+   * page. The entire origin's OPFS is visible to Python after mounting.
+   *
+   * @param path An absolute mount path whose parent already exists.
+   */
+  static async mountOPFS(path = "/opfs"): Promise<void> {
+    if (!Module._pyodide_mount_opfs) {
+      throw new Error("mountOPFS requires the WasmFS build");
+    }
+    const WorkerScope = (
+      globalThis as typeof globalThis & {
+        DedicatedWorkerGlobalScope?: typeof Worker;
+      }
+    ).DedicatedWorkerGlobalScope;
+    if (
+      !WorkerScope ||
+      !(globalThis instanceof WorkerScope) ||
+      !globalThis.navigator.storage?.getDirectory
+    ) {
+      throw new Error("mountOPFS requires OPFS in a dedicated browser worker");
+    }
+    const segments = path.split("/").slice(1);
+    if (
+      !path.startsWith("/") ||
+      path.includes("\0") ||
+      segments.some((part) => !part || part === "." || part === "..")
+    ) {
+      throw new TypeError("mountOPFS requires a normalized absolute path");
+    }
+    await navigator.storage.getDirectory();
+    const stack = Module.stackSave();
+    try {
+      const result = Module._pyodide_mount_opfs(
+        Module.stringToUTF8OnStack(path),
+      );
+      if (result < 0) {
+        throw new Module.FS.ErrnoError(-result);
+      }
+    } finally {
+      Module.stackRestore(stack);
+    }
+  }
+
+  /**
    * Mounts a host directory into Pyodide file system. Only works in node.
    *
    * @param emscriptenPath The absolute path in the Emscripten file system to
@@ -601,7 +649,6 @@ export class PyodideAPI_ {
     if (!RUNTIME_ENV.IN_NODE) {
       throw new Error("mountNodeFS only works in Node");
     }
-    ensureMountPathExists(emscriptenPath);
     let stat;
     try {
       stat = nodeFSMod.lstatSync(hostPath);
@@ -612,6 +659,11 @@ export class PyodideAPI_ {
       throw new Error(`hostPath '${hostPath}' is not a directory`);
     }
 
+    if (Module._pyodide_mount_opfs) {
+      Module.FS.mount(Module.NODEFS, { root: hostPath }, emscriptenPath);
+      return;
+    }
+    ensureMountPathExists(emscriptenPath);
     Module.FS.mount(
       Module.FS.filesystems.NODEFS,
       { root: hostPath },
@@ -631,6 +683,9 @@ export class PyodideAPI_ {
   ) {
     if (!RUNTIME_ENV.IN_NODE) {
       throw new Error("useNodeSockFS only works in Node");
+    }
+    if (Module._pyodide_mount_opfs) {
+      throw new Error("useNodeSockFS requires the legacy socket filesystem");
     }
     await API.initializeNodeSockFS(options?.connect);
   }

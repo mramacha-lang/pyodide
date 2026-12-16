@@ -36,6 +36,6 @@ Module.newJspiSupported = newJspiSupported;
 Module.oldJspiSupported = oldJspiSupported;
 Module.jspiSupported = jspiSupported;
 
-if (jspiSupported) {
+if (jspiSupported && Module.preRun) {
   Module.preRun.push(initSuspenders);
 }

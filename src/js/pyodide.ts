@@ -373,6 +373,7 @@ async function instantiatePyodideModule(
   emscriptenSettings: EmscriptenSettings,
 ): Promise<PyodideModule> {
   const module = await createPyodideModule(emscriptenSettings);
+  await emscriptenSettings.initializeRuntimeFilesystem?.(module);
 
   // Handle early exit
   if (emscriptenSettings.exitCode !== undefined) {

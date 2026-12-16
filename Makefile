@@ -6,13 +6,16 @@ include Makefile.envs
 
 CC=emcc
 CXX=em++
+ifndef PYODIDE_WASMFS
+SNAPSHOT_TARGET = dist/snapshot.bin
+endif
 
 
 all: \
 	all-but-packages \
 	dist/pyodide-lock.json \
 	dist/pyodide.d.ts \
-	dist/snapshot.bin \
+	$(SNAPSHOT_TARGET) \
 
 
 all-but-packages: \
@@ -32,7 +35,7 @@ all-but-packages: \
 	dist/module_test.html \
 
 
-src/core/pyodide_pre.gen.dat: src/js/generated/_pyodide.out.js src/core/pre.js src/core/stack_switching/stack_switching.out.js
+src/core/pyodide_pre.gen.dat: Makefile.envs src/js/generated/_pyodide.out.js src/core/pre.js src/core/stack_switching/stack_switching.out.js
 # Our goal here is to inject src/js/generated/_pyodide.out.js into an archive
 # file so that when linked, Emscripten will include it. We use the same pathway
 # that EM_JS uses, but EM_JS is itself unsuitable. Why? Because the C
@@ -60,17 +63,18 @@ src/core/pyodide_pre.gen.dat: src/js/generated/_pyodide.out.js src/core/pre.js s
 	cat src/js/generated/_pyodide.out.js >> $@ # All of _pyodide.out.js is body
 	echo '}' >> $@                             # Close function body
 	cat src/core/stack_switching/stack_switching.out.js >> $@
+	echo 'const pyodideAbiVersion = "$(PYODIDE_ABI_VERSION)";' >> $@
 	cat src/core/pre.js >> $@                  # Execute pre.js too
-	echo "pyodide_js_init();" >> $@            # Then execute the function.
+	echo "if (Module.API) pyodide_js_init();" >> $@            # Then execute the function.
 
 
 # Don't use ccache here because it does not support #embed properly.
 # https://github.com/ccache/ccache/discussions/1366
 src/core/pyodide_pre.o: src/core/pyodide_pre.c src/core/pyodide_pre.gen.dat emsdk/emsdk/.complete
-	unset _EMCC_CCACHE && emcc --std=c23 -c $< -o $@
+	unset _EMCC_CCACHE && emcc $(PTHREAD_FLAG) --std=c23 -c $< -o $@
 
 src/core/jsverror.wasm: src/core/jsverror.wat emsdk/emsdk/.complete
-	./emsdk/emsdk/upstream/bin/wasm-as $< -o $@ -all
+	$(WASM_AS) $< -o $@ -all
 
 src/core/libpyodide.a: \
 	src/core/docstring.o \
@@ -107,7 +111,13 @@ $(CPYTHONINSTALL)/lib/libpyodide.a: src/core/libpyodide.a
 $(CPYTHONINSTALL)/.installed-pyodide: $(CPYTHONINSTALL)/include/pyodide/.installed $(CPYTHONINSTALL)/lib/libpyodide.a
 	touch $@
 
+ifdef PYODIDE_WASMFS
+src/core/wasmfs-html5-callback.o: $(PYODIDE_EMSCRIPTEN_ROOT)/system/lib/html5/callback.c
+	$(CC) $(CFLAGS_BASE) -I"$(PYODIDE_EMSCRIPTEN_ROOT)/system/lib/libc" -c $< -o $@
+endif
+
 dist/pyodide.asm.mjs: \
+	$(WASMFS_LINK_OBJECTS) \
 	dist \
 	src/core/main.o  \
 	$(wildcard src/py/lib/*.py) \
@@ -117,8 +127,8 @@ dist/pyodide.asm.mjs: \
 	@date +"[%F %T] Building pyodide.asm.mjs..."
    # TODO(ryanking13): Link libgl to a side module not to the main module.
    # For unknown reason, a side module cannot see symbols when libGL is linked to it.
-	embuilder build libgl
-	$(CXX) -o dist/pyodide.asm.mjs -lpyodide src/core/main.o $(MAIN_MODULE_LDFLAGS)
+	embuilder build $(LIBGL_TARGET)
+	$(CXX) -o dist/pyodide.asm.mjs -lpyodide src/core/main.o $(WASMFS_LINK_OBJECTS) $(MAIN_MODULE_LDFLAGS)
 
 	if [[ -n $${PYODIDE_SOURCEMAP+x} ]] || [[ -n $${PYODIDE_SYMBOLS+x} ]] || [[ -n $${PYODIDE_DEBUG_JS+x} ]]; then \
 		cd dist && npx prettier -w pyodide.asm.mjs ; \
@@ -131,8 +141,10 @@ dist/pyodide.asm.mjs: \
    #   2. Variable declarations in a comma-separated var list: var ...,__ZSYM,...;
    # To show some stats on the symbols you can use the following:
    # cat dist/pyodide.asm.mjs | grep -ohE '__Z[A-Za-z0-9_]+' | sort -u | wc -l
+ifndef PYODIDE_WASMFS
 	$(SED) -i -E 's/__Z[A-Za-z0-9_]+=[^;]*;//g' dist/pyodide.asm.mjs
 	$(SED) -i -E 's/,__Z[A-Za-z0-9_]+//g' dist/pyodide.asm.mjs
+endif
 	@date +"[%F %T] done building pyodide.asm.mjs."
 
 env:
@@ -145,6 +157,7 @@ node_modules/.installed: src/js/package.json src/js/package-lock.json
 	touch $@
 
 src/js/generated/_pyodide.out.js:            \
+	$(wildcard src/core/*.ts src/js/esbuild.config*.mjs) \
 		src/js/*.ts                          \
 		src/js/common/*                      \
 		src/js/vendor/*                      \
@@ -226,7 +239,7 @@ rwildcard=$(wildcard $1) $(foreach d,$1,$(call rwildcard,$(addsuffix /$(notdir $
 dist:
 	[ -d dist ] || mkdir dist
 
-dist/python_stdlib.zip: $(call rwildcard,src/py/*) $(CPYTHONLIB)
+dist/python_stdlib.zip: $(call rwildcard,src/py/*) $(CPYTHONLIB) Makefile.envs
 	./tools/create_zipfile.py $(CPYTHONLIB) src/py --exclude "$(PYZIP_EXCLUDE_FILES)" --stub "$(PYZIP_JS_STUBS)" --compression-level "$(PYODIDE_ZIP_COMPRESSION_LEVEL)" --output $@
 
 dist/test.html: src/templates/test.html dist
@@ -318,6 +331,9 @@ clean-all: clean
 	$(CC) -o $@ -c $< $(MAIN_MODULE_CFLAGS) -Isrc/core/
 
 $(CPYTHONLIB): emsdk/emsdk/.complete
+ifdef PYODIDE_WASMFS
+$(CPYTHONLIB): Makefile.envs
+endif
 	@date +"[%F %T] Building cpython..."
 	make -C $(CPYTHONROOT)
 	@date +"[%F %T] done building cpython..."
@@ -330,7 +346,13 @@ dist/pyodide-lock.json: $(CPYTHONLIB) .pyodide_build_installed
 
 emsdk/emsdk/.complete:
 	@date +"[%F %T] Building emsdk..."
+ifdef PYODIDE_WASMFS
+	emcc --version
+	mkdir -p $(@D)
+	touch $@
+else
 	make -C emsdk
+endif
 	@date +"[%F %T] done building emsdk."
 
 rust:

@@ -17,7 +17,7 @@ DIST_PATH = PYODIDE_ROOT / "dist"
 
 sys.path.append(str(PYODIDE_ROOT / "src" / "py"))
 
-from pytest_pyodide import get_global_config
+from pytest_pyodide import get_global_config, spawn_web_server
 from pytest_pyodide.utils import package_is_built as _package_is_built
 
 os.environ["IN_PYTEST"] = "1"
@@ -92,6 +92,24 @@ def set_configs():
 
 
 set_configs()
+
+if os.environ.get("PYODIDE_WASMFS"):
+    get_global_config().set_load_pyodide_script(
+        "node",
+        "let pyodide = await loadPyodide({ jsglobals: self });",
+    )
+
+    @pytest.fixture(scope="session")
+    def web_server_main(request):
+        headers = {
+            "Cross-Origin-Opener-Policy": "same-origin",
+            "Cross-Origin-Embedder-Policy": "require-corp",
+        }
+        with spawn_web_server(
+            request.config.option.dist_dir, extra_headers=headers
+        ) as server:
+            yield server
+
 
 only_node = pytest.mark.xfail_browsers(
     chrome="node only", firefox="node only", safari="node only"

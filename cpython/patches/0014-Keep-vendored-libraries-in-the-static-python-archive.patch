@@ -1,0 +1,21 @@
+--- a/Makefile.pre.in
++++ b/Makefile.pre.in
+@@ -572,7 +572,8 @@
+ 		$(OBJECT_OBJS) \
+ 		$(PYTHON_OBJS) \
+ 		$(MODULE_OBJS) \
+-		$(MODOBJS)
++		$(MODOBJS) \
++		$(filter-out $(MODOBJS),$(LIBMPDEC_OBJS) $(LIBEXPAT_OBJS))
+ 
+ LIBRARY_OBJS=	\
+ 		$(LIBRARY_OBJS_OMIT_FROZEN) \
+@@ -2734,7 +2735,7 @@
+ TEST_MODULES=@TEST_MODULES@
+ 
+ .PHONY: libinstall
+-libinstall:	all $(srcdir)/Modules/xxmodule.c
++libinstall:
+ 	@for i in $(SCRIPTDIR) $(LIBDEST); \
+ 	do \
+ 		if test ! -d $(DESTDIR)$$i; then \

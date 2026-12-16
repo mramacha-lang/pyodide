@@ -4,6 +4,13 @@ include ../Makefile.envs
 ROOT=$(abspath .)
 
 PYTHON_CFLAGS=$(CFLAGS_BASE) -DPY_CALL_TRAMPOLINE
+SQLITE_THREADSAFE_FLAG=--disable-threadsafe
+ifdef PYODIDE_WASMFS
+PYTHON_WASM_THREAD_FLAG=--enable-wasm-pthreads
+export PYODIDE_WASM_CLANG ?= $(shell command -v clang)
+export PYODIDE_WASM_TRAMPOLINE_FLAGS = -matomics -mbulk-memory -Wl,--shared-memory -Wl,--max-memory=4294967296
+SQLITE_THREADSAFE_FLAG=--enable-threadsafe
+endif
 
 PYBUILD=$(CPYTHONROOT)/build/Python-$(PYVERSION)
 PYINSTALL=$(CPYTHONINSTALL)
@@ -87,15 +94,7 @@ $(PYLIBPC)/python-$(PYLDVERSION).pc: $(PYBUILD)/Makefile
 		cp $(PYLIBPC)/python-$(PYLDVERSION)-embed.pc $(PYLIBPC)/$$name-embed.pc || exit 1; \
 	done
 
-LIBPYTHON_EXTRA_OBJECTS=$$(LIBMPDEC_OBJS) $$(LIBEXPAT_OBJS)
-
-$(PYBUILD)/.patched_makefile:
-	# Clear out libinstall deps (we build what we want explicitly first)
-	cd $(PYBUILD) && $(SED) -i -e 's/libinstall:.*/libinstall:/' Makefile;
-	cd $(PYBUILD) && $(SED) -i '/MODOBJS=/s/$$/ $(LIBPYTHON_EXTRA_OBJECTS)/' Makefile
-	touch $(PYBUILD)/.patched_makefile
-
-$(PYINSTALL)/lib/$(PYLIB): $(PYBUILD)/$(PYLIB) sysconfigdata $(PYBUILD)/.patched_makefile
+$(PYINSTALL)/lib/$(PYLIB): $(PYBUILD)/$(PYLIB) sysconfigdata
 	# touch libpython3.13.a so we don't remake it due to modified Makefile(??)
 	touch $(PYBUILD)/$(PYLIB)
 	# Ensure build-details.json is present before installing the library
@@ -148,14 +147,14 @@ $(PYBUILD)/.patched: $(PYTARBALL)
 
 $(PYINSTALL)/lib/libffi.a :
 	rm -rf $(FFIBUILD)
-	mkdir $(FFIBUILD)
+	mkdir -p $(FFIBUILD)
 	(\
 		cd $(FFIBUILD) \
 		&& git init \
 		&& git fetch --depth 1 $(LIBFFIREPO) $(LIBFFI_COMMIT) \
 		&& git checkout FETCH_HEAD \
-		&& . $(PYODIDE_ROOT)/emsdk/emsdk/emsdk_env.sh \
-		&& ./testsuite/emscripten/build.sh --wasm-bigint \
+		&& $(CPYTHON_EMSDK_ENV) \
+		&& EMCC_CFLAGS="$(PTHREAD_FLAG)" ./testsuite/emscripten/build.sh --wasm-bigint \
 		&& make install \
 	)
 	cp $(FFIBUILD)/target/include/*.h $(PYBUILD)/Include/
@@ -164,14 +163,14 @@ $(PYINSTALL)/lib/libffi.a :
 
 $(PYINSTALL)/lib/libhiwire.a :
 	rm -rf $(HIWIREBUILD)
-	mkdir $(HIWIREBUILD)
+	mkdir -p $(HIWIREBUILD)
 	(\
 		cd $(HIWIREBUILD) \
 		&& git init \
 		&& git fetch --depth 1 $(HIWIREREPO) $(HIWIRE_COMMIT) \
 		&& git checkout FETCH_HEAD \
-		&& . $(PYODIDE_ROOT)/emsdk/emsdk/emsdk_env.sh \
-		&& CC=emcc EMSCRIPTEN_DEDUPLICATE=1 EXTERN_FAIL=1 make \
+		&& $(CPYTHON_EMSDK_ENV) \
+		&& CC=emcc EMSCRIPTEN_DEDUPLICATE=1 EXTERN_FAIL=1 EMCC_CFLAGS="$(PTHREAD_FLAG)" make \
 	)
 	cp -r $(HIWIREBUILD)/dist/lib $(PYINSTALL)/
 	rm -rf $(PYINSTALL)/include/hiwire
@@ -179,14 +178,14 @@ $(PYINSTALL)/lib/libhiwire.a :
 
 $(PYINSTALL)/lib/liblzma.a :
 	rm -rf $(LZMABUILD)
-	mkdir $(LZMABUILD)
+	mkdir -p $(LZMABUILD)
 	(\
 		cd $(LZMABUILD) \
 		&& wget -q -O - $(LZMATARBALL) | tar -xz --strip-components=1 \
-		&& . $(PYODIDE_ROOT)/emsdk/emsdk/emsdk_env.sh \
+		&& $(CPYTHON_EMSDK_ENV) \
 		&& . $(PYODIDE_ROOT)/pyodide_env.sh \
 		&& emconfigure ./configure \
-			CFLAGS="-fPIC -Os" \
+			CFLAGS="-fPIC -Os $(PTHREAD_FLAG)" \
 			--disable-xz \
 			--disable-xzdec \
 			--disable-lzmadec \
@@ -208,16 +207,16 @@ $(PYINSTALL)/lib/liblzma.a :
 
 $(PYINSTALL)/lib/libzstd.a:
 	rm -rf $(ZSTDBUILD)
-	mkdir $(ZSTDBUILD)
+	mkdir -p $(ZSTDBUILD)
 	(\
 		cd $(ZSTDBUILD) \
 		&& wget -q -O - $(ZSTDTARBALL) | tar -xz --strip-components=1 \
-		&& . $(PYODIDE_ROOT)/emsdk/emsdk/emsdk_env.sh \
+		&& $(CPYTHON_EMSDK_ENV) \
 		&& . $(PYODIDE_ROOT)/pyodide_env.sh \
 		&& emcmake cmake build/cmake \
 			-B build-wasm \
 			-DCMAKE_BUILD_TYPE=MinSizeRel \
-			-DCMAKE_C_FLAGS="-fPIC" \
+			-DCMAKE_C_FLAGS="-fPIC $(PTHREAD_FLAG)" \
 			-DZSTD_BUILD_SHARED=OFF \
 			-DZSTD_BUILD_STATIC=ON \
 			-DZSTD_BUILD_PROGRAMS=OFF \
@@ -237,16 +236,16 @@ $(PYINSTALL)/lib/libzstd.a:
 
 $(PYINSTALL)/lib/libsqlite3.a:
 	rm -rf $(SQLITE3BUILD)
-	mkdir $(SQLITE3BUILD)
+	mkdir -p $(SQLITE3BUILD)
 	(\
 		cd $(SQLITE3BUILD) \
 		&& wget -q -O - $(SQLITE3TARBALL) | tar -xz --strip-components=1 \
-		&& . $(PYODIDE_ROOT)/emsdk/emsdk/emsdk_env.sh \
+		&& $(CPYTHON_EMSDK_ENV) \
 		&& . $(PYODIDE_ROOT)/pyodide_env.sh \
 		&& emconfigure ./configure \
-			CFLAGS="-fPIC -Os" \
+			CFLAGS="-fPIC -Os $(PTHREAD_FLAG)" \
 			--disable-readline \
-			--disable-threadsafe \
+			$(SQLITE_THREADSAFE_FLAG) \
 			--disable-shared \
 			--enable-static \
 			--disable-static-shell \
@@ -296,9 +295,12 @@ $(PYBUILD)/Makefile: $(PYBUILD)/.patched
 			  --build=$(shell $(PYBUILD)/config.guess) \
 			  --prefix=$(PYINSTALL)  \
 			  --with-build-python=$$(which python$(PYMAJOR).$(PYMINOR)) \
-			  $(MAYBE_WITH_PYDEBUG) \
+			  $(MAYBE_WITH_PYDEBUG) $(PYTHON_WASM_THREAD_FLAG) \
 	)
 
+
+$(PYBUILD)/pyconfig.h: $(PYBUILD)/Makefile
+	@test -f $@
 
 $(PYBUILD)/Modules/Setup.local: Setup.local
 	cp Setup.local $(PYBUILD)/Modules/

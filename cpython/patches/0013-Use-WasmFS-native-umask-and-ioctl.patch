@@ -1,0 +1,15 @@
+--- a/Python/emscripten_syscalls.c
++++ b/Python/emscripten_syscalls.c
+@@ -19,6 +19,7 @@
+     return __syscall_getuid32_js();
+ }
+ 
++#ifndef PYODIDE_WASMFS
+ EM_JS(int, __syscall_umask_js, (int mask), {
+     // If we're in node and we can, call native process.umask()
+     if (ENVIRONMENT_IS_NODE) {
+@@ -73,3 +74,4 @@
+     }
+     return syscall_ioctl_orig(fd, request, varargs);
+ }
++#endif

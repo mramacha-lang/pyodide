@@ -6,7 +6,8 @@ export PYODIDE_ABI_VERSION ?= 2026_0
 ifdef PYODIDE_WASMFS
 export PYODIDE_WASMFS
 WASMFS_CFLAGS = -DPYODIDE_WASMFS
-WASMFS_LDFLAGS = -sWASMFS -sWASMFS_OPFS_CHANGE_EVENTS -sJSPI -sJSPI_EXPORTS=pyodide_mount_opfs
+WASMFS_LDFLAGS = -sWASMFS -sWASMFS_OPFS_CHANGE_EVENTS -sJSPI -sJSPI_EXPORTS=pyodide_mount_opfs -Wl,--wrap=__syscall_ioctl -Wl,--wrap=isatty
+WASMFS_LINK_OBJECTS = src/core/wasmfs_streams.o
 FILESYSTEM_RUNTIME_METHODS = NODEFS,callMain
 else
 LEGACY_FILESYSTEM_LIBS = -lidbfs.js -lproxyfs.js

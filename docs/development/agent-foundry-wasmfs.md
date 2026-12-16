@@ -42,13 +42,18 @@ The backport copies the exact byte view before writing because WebKit
 otherwise passed the backing buffer to the OPFS writable stream.
 
 The rebuilt interpreter loaded unchanged NumPy 2.4.6 and SciPy 1.18.0 wheels
-from the official release in Node. All five focused Chromium tests passed
-through `runPythonAsync()`. The tests verify both wheel hashes against the
+from the official release in Node. All five focused tests passed in Chromium,
+Firefox, and WebKit through `runPythonAsync()`. The tests verify both wheel hashes against the
 release lock, observe unshared interpreter memory, check the native
 update event, and read the saved NumPy array bytes back through the browser.
 They also cover flush, close, rename, deletion, failure recovery, and two
 coordinated writers.
 
-The stock release baseline in this checkout had 1,151 passes and 20 failures
+Targeted Node checks passed for mounting a native directory, duplicating a
+file descriptor, and querying a custom terminal's size.
+
+The stock release baseline had 1,151 passes and 20 failures
 in Node and 1,142 passes, 24 failures, and 10 errors in Chromium. Candidate
-comparison runs are in progress.
+comparison runs are in progress. The WasmFS build currently lacks the legacy
+IDBFS, PROXYFS and WORKERFS mounts, `mountNativeFS`, NodeSockFS, and
+memory snapshots.

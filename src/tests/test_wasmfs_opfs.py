@@ -20,10 +20,16 @@ let pyodide;
 self.onmessage = async ({ data: { code, packages } }) => {
     try {
         if (!pyodide) {
+            self.postMessage({ stage: "loading interpreter" });
             pyodide = await loadPyodide();
+            self.postMessage({ stage: "mounting OPFS" });
             await pyodide.mountOPFS();
         }
-        if (packages) await pyodide.loadPackage(packages);
+        if (packages) {
+            self.postMessage({ stage: "loading " + packages.join(", ") });
+            await pyodide.loadPackage(packages);
+        }
+        self.postMessage({ stage: "running Python" });
         const result = await pyodide.runPythonAsync(code);
         self.postMessage({
             result,
@@ -63,8 +69,14 @@ def opfs_page(request, tmp_path):
                         new Worker("./wasmfs-test-worker.mjs", { type: "module" });
                     window.guest = createGuest();
                     window.runPython = (message, worker = guest) => new Promise((resolve, reject) => {
-                        const timer = setTimeout(() => reject(new Error("Pyodide timed out")), 30000);
+                        let stage = "starting worker";
+                        const timer = setTimeout(() =>
+                            reject(new Error("Pyodide timed out while " + stage)), 30000);
                         worker.onmessage = ({data}) => {
+                            if (data.stage) {
+                                stage = data.stage;
+                                return;
+                            }
                             clearTimeout(timer);
                             resolve(data);
                         };

@@ -107,6 +107,7 @@ $(CPYTHONINSTALL)/.installed-pyodide: $(CPYTHONINSTALL)/include/pyodide/.install
 	touch $@
 
 dist/pyodide.asm.mjs: \
+	$(WASMFS_LINK_OBJECTS) \
 	dist \
 	src/core/main.o  \
 	$(wildcard src/py/lib/*.py) \
@@ -117,7 +118,7 @@ dist/pyodide.asm.mjs: \
    # TODO(ryanking13): Link libgl to a side module not to the main module.
    # For unknown reason, a side module cannot see symbols when libGL is linked to it.
 	embuilder build libgl
-	$(CXX) -o dist/pyodide.asm.mjs -lpyodide src/core/main.o $(MAIN_MODULE_LDFLAGS)
+	$(CXX) -o dist/pyodide.asm.mjs -lpyodide src/core/main.o $(WASMFS_LINK_OBJECTS) $(MAIN_MODULE_LDFLAGS)
 
 	if [[ -n $${PYODIDE_SOURCEMAP+x} ]] || [[ -n $${PYODIDE_SYMBOLS+x} ]] || [[ -n $${PYODIDE_DEBUG_JS+x} ]]; then \
 		cd dist && npx prettier -w pyodide.asm.mjs ; \
@@ -130,6 +131,8 @@ dist/pyodide.asm.mjs: \
    #   2. Variable declarations in a comma-separated var list: var ...,__ZSYM,...;
    # To show some stats on the symbols you can use the following:
    # cat dist/pyodide.asm.mjs | grep -ohE '__Z[A-Za-z0-9_]+' | sort -u | wc -l
+# JSPI wraps export assignments in functions that the patterns above cannot
+# strip safely.
 ifndef PYODIDE_WASMFS
 	$(SED) -i -E 's/__Z[A-Za-z0-9_]+=[^;]*;//g' dist/pyodide.asm.mjs
 	$(SED) -i -E 's/,__Z[A-Za-z0-9_]+//g' dist/pyodide.asm.mjs

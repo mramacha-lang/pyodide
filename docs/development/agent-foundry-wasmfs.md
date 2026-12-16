@@ -42,7 +42,7 @@ The backport copies the exact byte view before writing because WebKit
 otherwise passed the backing buffer to the OPFS writable stream.
 
 The rebuilt interpreter loaded unchanged NumPy 2.4.6 and SciPy 1.18.0 wheels
-from the official release in Node. All five focused tests passed in Chromium,
+from the official release in Node. All six focused tests passed in Chromium,
 Firefox, and WebKit through `runPythonAsync()`. The tests verify both wheel
 hashes against the release lock, observe unshared interpreter memory, check
 the native update event, and read the saved NumPy array bytes back through
@@ -52,16 +52,27 @@ matched the SHA-256 values in the official lock. Other cases cover flush,
 close, rename, deletion, failure recovery, ZIP compression, SQLite
 transactions, and two coordinated writers.
 
-Targeted Node checks passed for mounting a native directory, duplicating a
-file descriptor, and querying a custom terminal's size.
+The stock and WasmFS builds had identical outcomes across all 346 Chromium
+package-import cases, with 340 passes and six expected exclusions. The two
+Node package imports that failed in the broad run both passed on retest.
 
-The stock release baseline had 1,151 passes and 20 failures
-in Node and 1,142 passes, 24 failures, and 10 errors in Chromium. Candidate
-Chromium's first full run had 1,077 passes, 97 failures, and 7 errors. Several
-groups of failures followed an intermittent test-server fetch failure for
-`pytest` dependencies. Increasing the test HTTP server's accept backlog
-from five to 64 cleared the targeted package and FFI failures in both stock
-and candidate builds. The corrected full comparison is in progress.
+| Upstream run | Stock passes | Stock failures | Stock errors | WasmFS passes | WasmFS failures | WasmFS errors |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chromium with matching test HTTP backlog | 1,146 | 15 | 14 | 1,133 | 34 | 13 |
+| Initial Node comparison | 1,151 | 20 | 0 | 1,094 | 46 | 37 |
+
+The corrected Chromium run had 21 failures where the stock case passed.
+Twelve cases exercise memory snapshots, eight exercise legacy filesystem
+mounts or internals, and one disables JSPI. The initial stock and WasmFS
+browser runs both saw intermittent package fetch failures, which also
+caused follow-on failures when the shared test interpreter lacked pytest
+dependencies.
+
+The initial Node errors were concentrated in the NodeSockFS tests. After
+fixing WasmFS mount and terminal behavior, the focused Node filesystem and
+stream run passed 23 cases with one expected failure. Eight targeted
+command-line tests passed after correcting mount setup order and directory
+names in `getcwd()`.
 
 Set the same HTTP accept backlog in both checkouts before comparing package
 tests. This only changes the local test server configuration in Python.

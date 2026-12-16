@@ -226,6 +226,44 @@ path.read_text()
     )
 
 
+def test_stdlib_zip_and_sqlite_persist(opfs_page):
+    page = opfs_page
+    run_python(
+        page,
+        """
+import sqlite3
+from contextlib import closing
+from zipfile import ZIP_DEFLATED, ZipFile
+
+with ZipFile("/opfs/archive.zip", "w", ZIP_DEFLATED) as archive:
+    archive.writestr("nested/雪.txt", "stored in OPFS")
+with ZipFile("/opfs/archive.zip") as archive:
+    assert archive.read("nested/雪.txt") == b"stored in OPFS"
+
+with closing(sqlite3.connect("/opfs/data.sqlite")) as db:
+    db.execute("create table entries (name text)")
+    db.execute("insert into entries values ('persisted')")
+    db.commit()
+    db.execute("insert into entries values ('discarded')")
+    db.rollback()
+with closing(sqlite3.connect("/opfs/data.sqlite")) as db:
+    assert db.execute("select name from entries").fetchall() == [("persisted",)]
+""",
+    )
+    assert page.evaluate("""
+        async () => {
+            const root = await navigator.storage.getDirectory();
+            const file = async name => (await root.getFileHandle(name)).getFile();
+            const zip = await file("archive.zip");
+            const database = await file("data.sqlite");
+            return [
+                Array.from(new Uint8Array(await zip.slice(0, 4).arrayBuffer())),
+                await database.slice(0, 16).text(),
+            ];
+        }
+    """) == [[80, 75, 3, 4], "SQLite format 3\0"]
+
+
 def test_coordinated_writers_and_worker_restart(opfs_page):
     page = opfs_page
     run_python(page, 'open("/opfs/shared.txt", "w").close()')

@@ -48,9 +48,9 @@ hashes against the release lock, observe unshared interpreter memory, check
 the native update event, and read the saved NumPy array bytes back through
 the browser. The wheel tests also use NumPy's native `tofile` and
 `fromfile` methods on the mount. All 357 staged release package artifacts
-matched the SHA-256 values in the official lock.
-They also cover flush, close, rename, deletion, failure recovery, and two
-coordinated writers.
+matched the SHA-256 values in the official lock. Other cases cover flush,
+close, rename, deletion, failure recovery, ZIP compression, SQLite
+transactions, and two coordinated writers.
 
 Targeted Node checks passed for mounting a native directory, duplicating a
 file descriptor, and querying a custom terminal's size.
@@ -62,6 +62,21 @@ groups of failures followed an intermittent test-server fetch failure for
 `pytest` dependencies. Increasing the test HTTP server's accept backlog
 from five to 64 cleared the targeted package and FFI failures in both stock
 and candidate builds. The corrected full comparison is in progress.
+
+Set the same HTTP accept backlog in both checkouts before comparing package
+tests. This only changes the local test server configuration in Python.
+
+```sh
+mkdir -p build/test-harness
+cat > build/test-harness/sitecustomize.py <<'PY'
+import socketserver
+
+socketserver.TCPServer.request_queue_size = 64
+PY
+export PYTHONPATH="$PWD/build/test-harness${PYTHONPATH:+:$PYTHONPATH}"
+PYTHONHASHSEED=0 pytest --runtime chrome -n 3 --dist loadscope \
+  --timeout=45 --timeout-method=signal
+```
 
 The WasmFS build currently lacks the legacy
 IDBFS, PROXYFS and WORKERFS mounts, `mountNativeFS`, NodeSockFS, and
